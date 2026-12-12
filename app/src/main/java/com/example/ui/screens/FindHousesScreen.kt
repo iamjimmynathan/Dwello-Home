@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Bathtub
 import androidx.compose.material.icons.filled.Bed
 import androidx.compose.material.icons.filled.Check
@@ -36,11 +37,11 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Payment
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Verified
@@ -83,7 +84,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
+
 import com.example.data.AppLanguage
 import com.example.data.AuthenticatedUser
 import com.example.data.DwelloStrings
@@ -93,6 +94,9 @@ import com.example.data.RentalPeriod
 import com.example.data.SamplePropertyData
 import com.example.ui.AsyncResourceState
 import com.example.ui.components.DwelloHeader
+import com.example.ui.components.DwelloRemotePropertyImage
+import com.example.ui.components.PropertyPhotoLightboxDialog
+import com.example.ui.components.PropertySpecificationsCard
 import com.example.ui.theme.CardBorderSubtle
 import com.example.ui.theme.CardSurfaceWhite
 import com.example.ui.theme.DeepNavyText
@@ -126,14 +130,20 @@ fun FindHousesScreen(
   onSubmitEnquiry: (propertyId: String, message: String?, preferredInspectionDate: String?) -> Unit,
   onResetEnquiryState: () -> Unit,
   onOpenMessageWithLandlord: (PropertyItem) -> Unit,
-  modifier: Modifier = Modifier
+  onRequireAuth: () -> Unit = {},
+  onPayRentForProperty: (PropertyItem) -> Unit = {},
+  modifier: Modifier = Modifier,
+  imageRefreshVersion: Long = 0L
 ) {
   // Search & Filter State
   var searchQuery by remember(initialSearchQuery) { mutableStateOf(initialSearchQuery ?: "") }
   var selectedAreaQuickFilter by remember { mutableStateOf<String?>(null) }
   var showFavouritesOnly by remember { mutableStateOf(false) }
   var selectedPropertyType by remember { mutableStateOf("All") }
+  var selectedCategory by remember { mutableStateOf("All") }
   var selectedRentalPeriod by remember { mutableStateOf<RentalPeriod?>(null) }
+  var minBedrooms by remember { mutableIntStateOf(0) }
+  var sortOrder by remember { mutableStateOf("newest") }
   var minRentInput by remember { mutableStateOf("") }
   var maxRentInput by remember { mutableStateOf("") }
   var showFilterSheet by remember { mutableStateOf(false) }
@@ -174,16 +184,27 @@ fun FindHousesScreen(
     val matchesAreaChip = selectedAreaQuickFilter == null || item.area.equals(selectedAreaQuickFilter, ignoreCase = true)
     val matchesFav = !showFavouritesOnly || favouriteIds.contains(item.id)
     val matchesType = selectedPropertyType == "All" || item.categoryEn.equals(selectedPropertyType, ignoreCase = true)
+    val matchesCategory = selectedCategory == "All" || item.rentalCategory.equals(selectedCategory, ignoreCase = true)
     val matchesPeriod = selectedRentalPeriod == null || item.rentalPeriod == selectedRentalPeriod
+    val matchesBeds = item.bedrooms >= minBedrooms
     val minRent = minRentInput.filter { it.isDigit() }.toLongOrNull() ?: 0L
     val maxRent = maxRentInput.filter { it.isDigit() }.toLongOrNull() ?: Long.MAX_VALUE
     val matchesBudget = item.priceNaira in minRent..maxRent
 
-    matchesSearch && matchesAreaChip && matchesFav && matchesType && matchesPeriod && matchesBudget
+    matchesSearch && matchesAreaChip && matchesFav && matchesType && matchesCategory && matchesPeriod && matchesBeds && matchesBudget
+  }.let { list ->
+    when (sortOrder) {
+      "price_asc" -> list.sortedBy { it.priceNaira }
+      "price_desc" -> list.sortedByDescending { it.priceNaira }
+      else -> list.sortedByDescending { it.submissionTimestamp }
+    }
   }
 
   val hasActiveFilters = selectedPropertyType != "All" ||
+    selectedCategory != "All" ||
     selectedRentalPeriod != null ||
+    minBedrooms > 0 ||
+    sortOrder != "newest" ||
     minRentInput.isNotBlank() ||
     maxRentInput.isNotBlank() ||
     selectedAreaQuickFilter != null ||
@@ -193,7 +214,10 @@ fun FindHousesScreen(
     selectedAreaQuickFilter = null
     showFavouritesOnly = false
     selectedPropertyType = "All"
+    selectedCategory = "All"
     selectedRentalPeriod = null
+    minBedrooms = 0
+    sortOrder = "newest"
     minRentInput = ""
     maxRentInput = ""
     searchQuery = ""
@@ -550,18 +574,30 @@ fun FindHousesScreen(
                 color = DeepNavyText
               )
             )
-            Surface(
-              color = VeryLightBlueBackground,
-              shape = RoundedCornerShape(6.dp)
-            ) {
-              Text(
-                text = "Benin City • Intermediary Service",
-                style = MaterialTheme.typography.labelSmall.copy(
-                  color = SkyBlueDark,
-                  fontWeight = FontWeight.SemiBold
-                ),
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-              )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Surface(
+                color = VeryLightBlueBackground,
+                shape = RoundedCornerShape(6.dp)
+              ) {
+                Text(
+                  text = "Benin City • Intermediary Service",
+                  style = MaterialTheme.typography.labelSmall.copy(
+                    color = SkyBlueDark,
+                    fontWeight = FontWeight.SemiBold
+                  ),
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+              }
+              IconButton(
+                onClick = onRetryLoadProperties,
+                modifier = Modifier.testTag("find_houses_refresh_button")
+              ) {
+                Icon(
+                  imageVector = Icons.Default.Refresh,
+                  contentDescription = "Refresh listings",
+                  tint = SkyBluePrimary
+                )
+              }
             }
           }
         }
@@ -720,16 +756,23 @@ fun FindHousesScreen(
                   currentLanguage = currentLanguage,
                   isFavourite = favouriteIds.contains(property.id),
                   isFavouriteLoading = favouriteActionIds.contains(property.id),
-                  onToggleFavourite = { onToggleFavourite(property.id) },
+                  onToggleFavourite = {
+                    if (currentUser == null) onRequireAuth() else onToggleFavourite(property.id)
+                  },
                   onViewDetails = {
                     lastRequestedDetailSummary = property
                     onOpenPropertyDetails(property)
                   },
                   onSendEnquiry = {
-                    onResetEnquiryState()
-                    enquiryProperty = property
+                    if (currentUser == null) {
+                      onRequireAuth()
+                    } else {
+                      onResetEnquiryState()
+                      enquiryProperty = property
+                    }
                   },
-                  modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                  modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                  imageCacheVersion = "${property.updatedAt}#$imageRefreshVersion"
                 )
               }
             }
@@ -749,8 +792,14 @@ fun FindHousesScreen(
           currentLanguage = currentLanguage,
           selectedPropertyType = selectedPropertyType,
           onPropertyTypeSelected = { selectedPropertyType = it },
+          selectedCategory = selectedCategory,
+          onCategorySelected = { selectedCategory = it },
           selectedRentalPeriod = selectedRentalPeriod,
           onRentalPeriodSelected = { selectedRentalPeriod = it },
+          minBedrooms = minBedrooms,
+          onMinBedroomsSelected = { minBedrooms = it },
+          sortOrder = sortOrder,
+          onSortOrderSelected = { sortOrder = it },
           minRentInput = minRentInput,
           onMinRentChanged = { minRentInput = it },
           maxRentInput = maxRentInput,
@@ -764,22 +813,36 @@ fun FindHousesScreen(
       }
     }
 
-    // Property Details Full-Screen Overlay (GET /api/properties/{id})
     selectedPropertyDetailState?.let { detailState ->
       PropertyDetailsOverlay(
         detailState = detailState,
         currentLanguage = currentLanguage,
         favouriteIds = favouriteIds,
         favouriteActionIds = favouriteActionIds,
-        onToggleFavourite = onToggleFavourite,
+        onToggleFavourite = { propId ->
+          if (currentUser == null) onRequireAuth() else onToggleFavourite(propId)
+        },
         onBack = onClosePropertyDetails,
         onRetry = {
           lastRequestedDetailSummary?.let { onOpenPropertyDetails(it) }
         },
         onSendEnquiry = { prop ->
-          onResetEnquiryState()
-          enquiryProperty = prop
-        }
+          if (currentUser == null) {
+            onRequireAuth()
+          } else {
+            onResetEnquiryState()
+            enquiryProperty = prop
+          }
+        },
+        onPayRent = { prop ->
+          onClosePropertyDetails()
+          if (currentUser == null) {
+            onRequireAuth()
+          } else {
+            onPayRentForProperty(prop)
+          }
+        },
+        imageRefreshVersion = imageRefreshVersion
       )
     }
 
@@ -818,7 +881,8 @@ fun DiscoveryPropertyCard(
   onToggleFavourite: () -> Unit,
   onViewDetails: () -> Unit,
   onSendEnquiry: () -> Unit,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  imageCacheVersion: String = property.updatedAt
 ) {
   Card(
     modifier = modifier
@@ -839,11 +903,11 @@ fun DiscoveryPropertyCard(
           .height(170.dp)
       ) {
         if (property.photoUris.isNotEmpty()) {
-          AsyncImage(
-            model = property.photoUris.first(),
+          DwelloRemotePropertyImage(
+            imageUrl = property.photoUris.first(),
+            cacheVersion = imageCacheVersion,
+            placeholderResId = property.imageResId,
             contentDescription = property.titleEn,
-            placeholder = painterResource(id = property.imageResId),
-            error = painterResource(id = property.imageResId),
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop
           )
@@ -1143,7 +1207,7 @@ fun DiscoveryPropertyCard(
             )
           ) {
             Icon(
-              imageVector = Icons.Default.Send,
+              imageVector = Icons.AutoMirrored.Filled.Send,
               contentDescription = null,
               modifier = Modifier.size(15.dp),
               tint = Color.White
@@ -1165,8 +1229,14 @@ fun FilterSheetContent(
   currentLanguage: AppLanguage,
   selectedPropertyType: String,
   onPropertyTypeSelected: (String) -> Unit,
+  selectedCategory: String = "All",
+  onCategorySelected: (String) -> Unit = {},
   selectedRentalPeriod: RentalPeriod?,
   onRentalPeriodSelected: (RentalPeriod?) -> Unit,
+  minBedrooms: Int = 0,
+  onMinBedroomsSelected: (Int) -> Unit = {},
+  sortOrder: String = "newest",
+  onSortOrderSelected: (String) -> Unit = {},
   minRentInput: String,
   onMinRentChanged: (String) -> Unit,
   maxRentInput: String,
@@ -1383,7 +1453,59 @@ fun FilterSheetContent(
       }
     }
 
-    Spacer(modifier = Modifier.height(26.dp))
+    Spacer(modifier = Modifier.height(16.dp))
+
+    Text(
+      text = "Minimum Bedrooms",
+      style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, color = DeepNavyText)
+    )
+    Spacer(modifier = Modifier.height(8.dp))
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      listOf(0 to "Any", 1 to "1+", 2 to "2+", 3 to "3+", 4 to "4+").forEach { (beds, label) ->
+        val sel = minBedrooms == beds
+        Surface(
+          modifier = Modifier
+            .weight(1f)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { onMinBedroomsSelected(beds) },
+          color = if (sel) SkyBluePrimary else VeryLightBlueBackground,
+          shape = RoundedCornerShape(10.dp),
+          border = BorderStroke(1.dp, if (sel) SkyBluePrimary else SoftBlueBorder)
+        ) {
+          Box(modifier = Modifier.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+            Text(label, color = if (sel) Color.White else DeepNavyText, fontWeight = FontWeight.Bold)
+          }
+        }
+      }
+    }
+
+    Spacer(modifier = Modifier.height(16.dp))
+
+    Text(
+      text = "Sort Listings By",
+      style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, color = DeepNavyText)
+    )
+    Spacer(modifier = Modifier.height(8.dp))
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      listOf("newest" to "Newest", "price_asc" to "Lowest Rent", "price_desc" to "Highest Rent").forEach { (key, label) ->
+        val sel = sortOrder == key
+        Surface(
+          modifier = Modifier
+            .weight(1f)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { onSortOrderSelected(key) },
+          color = if (sel) SkyBluePrimary else VeryLightBlueBackground,
+          shape = RoundedCornerShape(10.dp),
+          border = BorderStroke(1.dp, if (sel) SkyBluePrimary else SoftBlueBorder)
+        ) {
+          Box(modifier = Modifier.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+            Text(label, color = if (sel) Color.White else DeepNavyText, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+          }
+        }
+      }
+    }
+
+    Spacer(modifier = Modifier.height(22.dp))
 
     Button(
       onClick = onApplyFilters,
@@ -1419,7 +1541,9 @@ fun PropertyDetailsOverlay(
   onToggleFavourite: (String) -> Unit,
   onBack: () -> Unit,
   onRetry: () -> Unit,
-  onSendEnquiry: (PropertyItem) -> Unit
+  onSendEnquiry: (PropertyItem) -> Unit,
+  onPayRent: (PropertyItem) -> Unit = {},
+  imageRefreshVersion: Long = 0L
 ) {
   when (detailState) {
     is AsyncResourceState.Idle,
@@ -1513,7 +1637,9 @@ fun PropertyDetailsOverlay(
         isFavouriteLoading = favouriteActionIds.contains(property.id),
         onToggleFavourite = { onToggleFavourite(property.id) },
         onBack = onBack,
-        onSendEnquiry = { onSendEnquiry(property) }
+        onSendEnquiry = { onSendEnquiry(property) },
+        onPayRent = { onPayRent(property) },
+        imageCacheVersion = "${property.updatedAt}#$imageRefreshVersion"
       )
     }
   }
@@ -1527,9 +1653,12 @@ fun PropertyDetailsView(
   isFavouriteLoading: Boolean,
   onToggleFavourite: () -> Unit,
   onBack: () -> Unit,
-  onSendEnquiry: () -> Unit
+  onSendEnquiry: () -> Unit,
+  onPayRent: () -> Unit = {},
+  imageCacheVersion: String = property.updatedAt
 ) {
-  var selectedPhotoIndex by remember(property.id) { mutableIntStateOf(0) }
+  var selectedPhotoIndex by remember(property.id, property.photoUris.size) { mutableIntStateOf(0) }
+  var showLightbox by remember { mutableStateOf(false) }
   val remoteUrls = property.photoUris
   val fallbackResList = property.imageResList.ifEmpty { listOf(property.imageResId) }
   val totalPhotos = if (remoteUrls.isNotEmpty()) remoteUrls.size else fallbackResList.size
@@ -1604,7 +1733,7 @@ fun PropertyDetailsView(
               shape = RoundedCornerShape(12.dp)
             ) {
               Text(
-                text = "Dwello Verified",
+                text = "HOMEPADI Verified",
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                 style = MaterialTheme.typography.labelSmall.copy(
                   fontWeight = FontWeight.Bold,
@@ -1623,13 +1752,14 @@ fun PropertyDetailsView(
             modifier = Modifier
               .fillMaxWidth()
               .height(240.dp)
+              .clickable(enabled = remoteUrls.isNotEmpty()) { showLightbox = true }
           ) {
             if (remoteUrls.isNotEmpty()) {
-              AsyncImage(
-                model = remoteUrls[selectedPhotoIndex.coerceIn(remoteUrls.indices)],
+              DwelloRemotePropertyImage(
+                imageUrl = remoteUrls[selectedPhotoIndex.coerceIn(remoteUrls.indices)],
+                cacheVersion = imageCacheVersion,
+                placeholderResId = property.imageResId,
                 contentDescription = property.titleEn,
-                placeholder = painterResource(id = property.imageResId),
-                error = painterResource(id = property.imageResId),
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
               )
@@ -1700,11 +1830,11 @@ fun PropertyDetailsView(
                   shape = RoundedCornerShape(8.dp)
                 ) {
                   if (remoteUrls.isNotEmpty()) {
-                    AsyncImage(
-                      model = remoteUrls[index],
+                    DwelloRemotePropertyImage(
+                      imageUrl = remoteUrls[index],
+                      cacheVersion = imageCacheVersion,
+                      placeholderResId = property.imageResId,
                       contentDescription = "Thumbnail $index",
-                      placeholder = painterResource(id = property.imageResId),
-                      error = painterResource(id = property.imageResId),
                       modifier = Modifier.fillMaxSize(),
                       contentScale = ContentScale.Crop
                     )
@@ -2006,6 +2136,10 @@ fun PropertyDetailsView(
 
           Spacer(modifier = Modifier.height(20.dp))
 
+          PropertySpecificationsCard(property = property, currentLanguage = currentLanguage)
+
+          Spacer(modifier = Modifier.height(16.dp))
+
           Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(12.dp),
@@ -2025,7 +2159,7 @@ fun PropertyDetailsView(
               Spacer(modifier = Modifier.width(10.dp))
               Column {
                 Text(
-                  text = "Dwello Homes Intermediary Protection",
+                  text = "HOMEPADI Intermediary Protection",
                   style = MaterialTheme.typography.labelMedium.copy(
                     fontWeight = FontWeight.Bold,
                     color = DeepNavyText
@@ -2034,9 +2168,9 @@ fun PropertyDetailsView(
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                   text = if (currentLanguage == AppLanguage.ENGLISH)
-                    "Dwello Homes coordinates inspection between you and the property owner while keeping private phone numbers protected."
+                    "HOMEPADI coordinates inspection between you and the property owner while keeping private phone numbers protected."
                   else
-                    "Dwello Homes dey coordinate house inspection with the house owner and protect private phone numbers.",
+                    "HOMEPADI dey coordinate house inspection with the house owner and protect private phone numbers.",
                   style = MaterialTheme.typography.bodySmall.copy(
                     color = NavyTextSecondary,
                     lineHeight = 18.sp
@@ -2049,7 +2183,6 @@ fun PropertyDetailsView(
       }
     }
 
-    // Sticky Bottom Bar with Prominent "SEND ENQUIRY TO DWELLO HOMES" Button
     Surface(
       modifier = Modifier
         .align(Alignment.BottomCenter)
@@ -2058,12 +2191,31 @@ fun PropertyDetailsView(
       shadowElevation = 8.dp,
       border = BorderStroke(1.dp, CardBorderSubtle)
     ) {
-      Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+      ) {
+        OutlinedButton(
+          onClick = onPayRent,
+          modifier = Modifier
+            .weight(0.9f)
+            .height(54.dp)
+            .testTag("details_pay_rent_button"),
+          shape = RoundedCornerShape(14.dp),
+          border = BorderStroke(1.5.dp, SkyBluePrimary)
+        ) {
+          Icon(Icons.Default.Payment, contentDescription = null, tint = SkyBluePrimary, modifier = Modifier.size(18.dp))
+          Spacer(modifier = Modifier.width(6.dp))
+          Text("Pay Rent", color = SkyBluePrimary, fontWeight = FontWeight.Bold)
+        }
+
         Button(
           onClick = onSendEnquiry,
           modifier = Modifier
-            .fillMaxWidth()
-            .height(56.dp)
+            .weight(1.3f)
+            .height(54.dp)
             .testTag("send_enquiry_to_dwello_button"),
           shape = RoundedCornerShape(14.dp),
           colors = ButtonDefaults.buttonColors(
@@ -2073,21 +2225,31 @@ fun PropertyDetailsView(
           elevation = ButtonDefaults.buttonElevation(defaultElevation = 3.dp)
         ) {
           Icon(
-            imageVector = Icons.Default.Send,
+            imageVector = Icons.AutoMirrored.Filled.Send,
             contentDescription = null,
             modifier = Modifier.size(18.dp)
           )
-          Spacer(modifier = Modifier.width(10.dp))
+          Spacer(modifier = Modifier.width(8.dp))
           Text(
-            text = DwelloStrings.sendEnquiryToDwello(currentLanguage),
+            text = DwelloStrings.sendEnquiry(currentLanguage),
             style = MaterialTheme.typography.titleSmall.copy(
               fontWeight = FontWeight.ExtraBold,
-              letterSpacing = 0.5.sp
+              letterSpacing = 0.4.sp
             )
           )
         }
       }
     }
+  }
+
+  if (showLightbox) {
+    PropertyPhotoLightboxDialog(
+      imageUrls = remoteUrls,
+      initialIndex = selectedPhotoIndex,
+      placeholderResId = property.imageResId,
+      cacheVersion = imageCacheVersion,
+      onDismiss = { showLightbox = false }
+    )
   }
 }
 
@@ -2126,7 +2288,7 @@ fun EnquiryFormDialog(
             contentAlignment = Alignment.Center
           ) {
             Icon(
-              imageVector = Icons.Default.Send,
+              imageVector = Icons.AutoMirrored.Filled.Send,
               contentDescription = null,
               tint = Color.White,
               modifier = Modifier.size(18.dp)
@@ -2356,7 +2518,7 @@ fun EnquiryFormDialog(
       text = {
         Column(modifier = Modifier.fillMaxWidth()) {
           Text(
-            text = "Thank you! Your enquiry has been sent to Dwello Homes.",
+            text = "Thank you! Your enquiry has been sent to HOMEPADI.",
             style = MaterialTheme.typography.bodyLarge.copy(
               fontWeight = FontWeight.Bold,
               color = DeepNavyText
@@ -2367,9 +2529,9 @@ fun EnquiryFormDialog(
 
           Text(
             text = if (currentLanguage == AppLanguage.ENGLISH)
-              "Dwello Homes has recorded your inspection request for ${property.titleEn} in ${property.area}. You can track status updates in the Enquiries tab."
+              "HOMEPADI has recorded your inspection request for ${property.titleEn} in ${property.area}. You can track status updates in the Enquiries tab."
             else
-              "Dwello Homes don save your inspection request for ${property.titleEn} for ${property.area}. You fit track update inside Enquiries tab.",
+              "HOMEPADI don save your inspection request for ${property.titleEn} for ${property.area}. You fit track update inside Enquiries tab.",
             style = MaterialTheme.typography.bodyMedium.copy(
               color = NavyTextSecondary,
               lineHeight = 20.sp

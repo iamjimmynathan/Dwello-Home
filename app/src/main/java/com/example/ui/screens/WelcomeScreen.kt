@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -32,21 +33,21 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.R
 import com.example.data.AppLanguage
 import com.example.data.DwelloStrings
 import com.example.ui.components.AuthLanguagePill
+import com.example.ui.components.HomepadiLogoMark
 import com.example.ui.theme.DeepNavyText
 import com.example.ui.theme.MainBackgroundWhite
 import com.example.ui.theme.NavyTextSecondary
@@ -61,17 +62,21 @@ fun WelcomeScreen(
   onLanguageToggle: () -> Unit,
   onGetStartedClick: () -> Unit,
   onLoginClick: () -> Unit,
+  onBrowseAsGuestClick: () -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   Column(
     modifier = modifier
       .fillMaxSize()
-      .background(MainBackgroundWhite)
+      .background(
+        Brush.verticalGradient(
+          colors = listOf(VeryLightBlueBackground, MainBackgroundWhite)
+        )
+      )
       .verticalScroll(rememberScrollState())
       .padding(horizontal = 24.dp, vertical = 20.dp),
     horizontalAlignment = Alignment.CenterHorizontally
   ) {
-    // Top Language Selector Bar
     Row(
       modifier = Modifier
         .fillMaxWidth()
@@ -85,9 +90,8 @@ fun WelcomeScreen(
       )
     }
 
-    Spacer(modifier = Modifier.height(28.dp))
+    Spacer(modifier = Modifier.height(26.dp))
 
-    // Hero Branding Column
     Column(
       modifier = Modifier
         .fillMaxWidth()
@@ -96,35 +100,29 @@ fun WelcomeScreen(
     ) {
       Surface(
         modifier = Modifier
-          .size(116.dp)
+          .size(112.dp)
           .testTag("welcome_logo"),
         shape = RoundedCornerShape(28.dp),
-        color = VeryLightBlueBackground,
+        color = Color.White,
         border = BorderStroke(2.dp, SoftBlueBorder),
-        shadowElevation = 4.dp
+        shadowElevation = 6.dp
       ) {
         Box(
           modifier = Modifier.fillMaxSize(),
           contentAlignment = Alignment.Center
         ) {
-          Image(
-            painter = painterResource(id = R.drawable.ic_dwello_logo),
-            contentDescription = "DWELLO HOMES Logo",
-            modifier = Modifier
-              .size(92.dp)
-              .clip(RoundedCornerShape(20.dp))
-          )
+          HomepadiLogoMark(size = 86.dp)
         }
       }
 
       Spacer(modifier = Modifier.height(20.dp))
 
       Text(
-        text = "DWELLO HOMES",
+        text = "HOMEPADI",
         style = MaterialTheme.typography.headlineMedium.copy(
           fontWeight = FontWeight.ExtraBold,
           color = SkyBluePrimary,
-          letterSpacing = 1.2.sp
+          letterSpacing = 1.4.sp
         ),
         modifier = Modifier.testTag("welcome_brand_name")
       )
@@ -169,9 +167,8 @@ fun WelcomeScreen(
         }
       }
 
-      Spacer(modifier = Modifier.height(30.dp))
+      Spacer(modifier = Modifier.height(28.dp))
 
-      // Heading & Supporting Description
       Text(
         text = DwelloStrings.welcomeHeading(currentLanguage),
         style = MaterialTheme.typography.headlineLarge.copy(
@@ -197,7 +194,7 @@ fun WelcomeScreen(
           .testTag("welcome_supporting_text")
       )
 
-      Spacer(modifier = Modifier.height(26.dp))
+      Spacer(modifier = Modifier.height(24.dp))
 
       if (!authError.isNullOrBlank()) {
         Card(
@@ -208,33 +205,31 @@ fun WelcomeScreen(
           colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF2F2)),
           border = BorderStroke(1.dp, Color(0xFFFECACA))
         ) {
-          Column(modifier = Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Icon(
-                imageVector = Icons.Default.Warning,
-                contentDescription = null,
-                tint = Color(0xFFDC2626),
-                modifier = Modifier.size(18.dp)
-              )
-              Spacer(modifier = Modifier.width(8.dp))
-              Text(
-                text = authError,
-                style = MaterialTheme.typography.bodySmall.copy(
-                  color = Color(0xFF991B1B),
-                  fontWeight = FontWeight.Medium,
-                  lineHeight = 18.sp
-                ),
-                modifier = Modifier.weight(1f)
-              )
-            }
+          Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Icon(
+              imageVector = Icons.Default.Warning,
+              contentDescription = null,
+              tint = Color(0xFFDC2626),
+              modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              text = authError,
+              style = MaterialTheme.typography.bodySmall.copy(
+                color = Color(0xFF991B1B),
+                fontWeight = FontWeight.Medium,
+                lineHeight = 18.sp
+              ),
+              modifier = Modifier.weight(1f)
+            )
           }
         }
         Spacer(modifier = Modifier.height(16.dp))
-      } else {
-        Spacer(modifier = Modifier.height(12.dp))
       }
 
-      // Get Started Button (Primary Sky Blue)
       Button(
         onClick = onGetStartedClick,
         modifier = Modifier
@@ -266,7 +261,6 @@ fun WelcomeScreen(
 
       Spacer(modifier = Modifier.height(14.dp))
 
-      // Login Button (White with Sky Blue border)
       OutlinedButton(
         onClick = onLoginClick,
         modifier = Modifier
@@ -296,7 +290,33 @@ fun WelcomeScreen(
         )
       }
 
-      Spacer(modifier = Modifier.height(20.dp))
+      Spacer(modifier = Modifier.height(12.dp))
+
+      TextButton(
+        onClick = onBrowseAsGuestClick,
+        modifier = Modifier
+          .heightIn(min = 48.dp)
+          .testTag("welcome_browse_guest_button")
+      ) {
+        Icon(
+          imageVector = Icons.Default.Search,
+          contentDescription = null,
+          tint = DeepNavyText,
+          modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+          text = if (currentLanguage == AppLanguage.ENGLISH) {
+            "Browse Benin City Rentals"
+          } else {
+            "Check Benin City Houses First"
+          },
+          style = MaterialTheme.typography.bodyMedium.copy(
+            color = DeepNavyText,
+            fontWeight = FontWeight.Bold
+          )
+        )
+      }
     }
   }
 }

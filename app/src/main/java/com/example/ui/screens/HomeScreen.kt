@@ -26,19 +26,20 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ElectricBolt
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Payment
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WaterDrop
@@ -86,6 +87,10 @@ import com.example.data.RentalPeriod
 import com.example.data.SamplePropertyData
 import com.example.ui.AsyncResourceState
 import com.example.ui.components.DwelloHeader
+import com.example.ui.components.DwelloRemotePropertyImage
+import com.example.ui.components.ImportantPaymentNoticeCard
+import com.example.ui.components.PropertyPhotoLightboxDialog
+import com.example.ui.components.PropertySpecificationsCard
 import com.example.ui.theme.CardBorderSubtle
 import com.example.ui.theme.CardSurfaceWhite
 import com.example.ui.theme.DeepNavyText
@@ -117,7 +122,10 @@ fun HomeScreen(
   onClosePropertyDetails: () -> Unit,
   onSubmitEnquiry: (propertyId: String, message: String?, preferredInspectionDate: String?) -> Unit,
   onResetEnquiryState: () -> Unit,
-  modifier: Modifier = Modifier
+  onRequireAuth: () -> Unit = {},
+  onPayRentForProperty: (PropertyItem) -> Unit = {},
+  modifier: Modifier = Modifier,
+  imageRefreshVersion: Long = 0L
 ) {
   val context = LocalContext.current
   var searchQuery by remember { mutableStateOf("") }
@@ -350,9 +358,14 @@ fun HomeScreen(
         }
       }
 
+        Spacer(modifier = Modifier.height(18.dp))
+        ImportantPaymentNoticeCard(
+          currentLanguage = currentLanguage,
+          modifier = Modifier.padding(horizontal = 20.dp)
+        )
+        Spacer(modifier = Modifier.height(20.dp))
       // 5. Featured Properties Section
       item {
-        Spacer(modifier = Modifier.height(24.dp))
         Row(
           modifier = Modifier
             .fillMaxWidth()
@@ -367,15 +380,27 @@ fun HomeScreen(
               color = DeepNavyText
             )
           )
-          TextButton(
-            onClick = { onNavigateToFindHouses(null) },
-            modifier = Modifier.testTag("see_all_houses_button")
-          ) {
-            Text(
-              text = DwelloStrings.viewAll(currentLanguage),
-              color = SkyBluePrimary,
-              fontWeight = FontWeight.Bold
-            )
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+              onClick = onRetryLoadProperties,
+              modifier = Modifier.testTag("home_refresh_properties_button")
+            ) {
+              Icon(
+                imageVector = Icons.Default.Refresh,
+                contentDescription = "Refresh properties",
+                tint = SkyBluePrimary
+              )
+            }
+            TextButton(
+              onClick = { onNavigateToFindHouses(null) },
+              modifier = Modifier.testTag("see_all_houses_button")
+            ) {
+              Text(
+                text = DwelloStrings.viewAll(currentLanguage),
+                color = SkyBluePrimary,
+                fontWeight = FontWeight.Bold
+              )
+            }
           }
         }
 
@@ -512,13 +537,20 @@ fun HomeScreen(
                 currentLanguage = currentLanguage,
                 isFavourite = favouriteIds.contains(property.id),
                 isFavouriteLoading = favouriteActionIds.contains(property.id),
-                onToggleFavourite = { onToggleFavourite(property.id) },
+                onToggleFavourite = {
+                  if (currentUser == null) onRequireAuth() else onToggleFavourite(property.id)
+                },
                 onClick = { onOpenPropertyDetails(property) },
                 onEnquiryClick = {
-                  onResetEnquiryState()
-                  enquiryProperty = property
+                  if (currentUser == null) {
+                    onRequireAuth()
+                  } else {
+                    onResetEnquiryState()
+                    enquiryProperty = property
+                  }
                 },
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                imageCacheVersion = "${property.updatedAt}#$imageRefreshVersion"
               )
             }
           }
@@ -552,7 +584,7 @@ fun HomeScreen(
                 contentAlignment = Alignment.Center
               ) {
                 Icon(
-                  imageVector = Icons.Default.HelpOutline,
+                  imageVector = Icons.AutoMirrored.Filled.HelpOutline,
                   contentDescription = "Help",
                   tint = Color.White,
                   modifier = Modifier.size(22.dp)
@@ -713,7 +745,7 @@ fun HomeScreen(
       onDismissRequest = { showHelpDialog = false },
       title = {
         Text(
-          text = if (currentLanguage == AppLanguage.ENGLISH) "Contact Dwello Homes" else "Reach Dwello Homes Support",
+          text = if (currentLanguage == AppLanguage.ENGLISH) "Contact HOMEPADI" else "Reach HOMEPADI Support",
           fontWeight = FontWeight.Bold,
           color = DeepNavyText
         )
@@ -722,9 +754,9 @@ fun HomeScreen(
         Column {
           Text(
             text = if (currentLanguage == AppLanguage.ENGLISH)
-              "Dwello Homes connects you with property owners and coordinates physical property inspections in Benin City. Contact our support team for enquiries."
+              "HOMEPADI connects you with property owners and coordinates physical property inspections in Benin City. Contact our support team for enquiries."
             else
-              "Dwello Homes dey connect you with house owner and arrange physical inspection for Benin City. Call our team anytime.",
+              "HOMEPADI dey connect you with house owner and arrange physical inspection for Benin City. Call our team anytime.",
             style = MaterialTheme.typography.bodyMedium.copy(color = DeepNavyText)
           )
           Spacer(modifier = Modifier.height(12.dp))
@@ -785,9 +817,22 @@ fun HomeScreen(
       onDismiss = onClosePropertyDetails,
       onEnquire = { prop ->
         onClosePropertyDetails()
-        onResetEnquiryState()
-        enquiryProperty = prop
-      }
+        if (currentUser == null) {
+          onRequireAuth()
+        } else {
+          onResetEnquiryState()
+          enquiryProperty = prop
+        }
+      },
+      onPayRent = { prop ->
+        onClosePropertyDetails()
+        if (currentUser == null) {
+          onRequireAuth()
+        } else {
+          onPayRentForProperty(prop)
+        }
+      },
+      imageRefreshVersion = imageRefreshVersion
     )
   }
 }
@@ -801,7 +846,8 @@ fun PropertyCard(
   onToggleFavourite: () -> Unit,
   onClick: () -> Unit,
   onEnquiryClick: () -> Unit,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  imageCacheVersion: String = property.updatedAt
 ) {
   Card(
     modifier = modifier
@@ -822,11 +868,11 @@ fun PropertyCard(
           .height(140.dp)
       ) {
         if (property.photoUris.isNotEmpty()) {
-          AsyncImage(
-            model = property.photoUris.first(),
+          DwelloRemotePropertyImage(
+            imageUrl = property.photoUris.first(),
+            cacheVersion = imageCacheVersion,
+            placeholderResId = property.imageResId,
             contentDescription = property.titleEn,
-            placeholder = painterResource(id = property.imageResId),
-            error = painterResource(id = property.imageResId),
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop
           )
@@ -1064,7 +1110,7 @@ fun PropertyCard(
               )
             )
             Text(
-              text = "Via Dwello Homes",
+              text = "Via HOMEPADI",
               style = MaterialTheme.typography.labelSmall.copy(color = SkyBluePrimary, fontWeight = FontWeight.SemiBold)
             )
           }
@@ -1080,7 +1126,7 @@ fun PropertyCard(
             modifier = Modifier.testTag("send_enquiry_btn_${property.id}")
           ) {
             Icon(
-              imageVector = Icons.Default.Send,
+              imageVector = Icons.AutoMirrored.Filled.Send,
               contentDescription = null,
               modifier = Modifier.size(15.dp)
             )
@@ -1115,7 +1161,7 @@ fun EnquirySubmissionDialog(
       onDismissRequest = { if (!isSubmitting) onDismiss() },
       title = {
         Text(
-          text = if (currentLanguage == AppLanguage.ENGLISH) "Send Enquiry via Dwello Homes" else "Send Enquiry to Dwello Homes",
+          text = if (currentLanguage == AppLanguage.ENGLISH) "Send Enquiry via HOMEPADI" else "Send Enquiry to HOMEPADI",
           fontWeight = FontWeight.Bold,
           color = DeepNavyText,
           fontSize = 18.sp
@@ -1133,9 +1179,9 @@ fun EnquirySubmissionDialog(
           Spacer(modifier = Modifier.height(4.dp))
           Text(
             text = if (currentLanguage == AppLanguage.ENGLISH)
-              "Dwello Homes will coordinate your inspection directly with the landlord."
+              "HOMEPADI will coordinate your inspection directly with the landlord."
             else
-              "Dwello Homes go connect you with the landlord and arrange your inspection date.",
+              "HOMEPADI go connect you with the landlord and arrange your inspection date.",
             style = MaterialTheme.typography.bodySmall.copy(color = NavyTextSecondary)
           )
 
@@ -1250,9 +1296,9 @@ fun EnquirySubmissionDialog(
       text = {
         Text(
           text = if (currentLanguage == AppLanguage.ENGLISH)
-            "Your enquiry for ${property.titleEn} in ${property.area} has been sent to Dwello Homes. Track its status anytime in the Enquiries tab."
+            "Your enquiry for ${property.titleEn} in ${property.area} has been sent to HOMEPADI. Track its status anytime in the Enquiries tab."
           else
-            "Dwello Homes don receive your enquiry for ${property.titleEn}. You fit check update for Enquiries tab.",
+            "HOMEPADI don receive your enquiry for ${property.titleEn}. You fit check update for Enquiries tab.",
           style = MaterialTheme.typography.bodyMedium.copy(color = DeepNavyText)
         )
       },
@@ -1273,7 +1319,9 @@ fun PropertyDetailDialog(
   detailState: AsyncResourceState<PropertyItem>,
   currentLanguage: AppLanguage,
   onDismiss: () -> Unit,
-  onEnquire: (PropertyItem) -> Unit
+  onEnquire: (PropertyItem) -> Unit,
+  onPayRent: (PropertyItem) -> Unit = {},
+  imageRefreshVersion: Long = 0L
 ) {
   when (detailState) {
     is AsyncResourceState.Idle,
@@ -1314,8 +1362,10 @@ fun PropertyDetailDialog(
     is AsyncResourceState.Success -> {
       val property = detailState.data
       var selectedPhotoIndex by remember(property.id, property.photoUris.size) { mutableIntStateOf(0) }
+      var showLightbox by remember { mutableStateOf(false) }
       val remoteUrls = property.photoUris
       val safeIndex = if (remoteUrls.isNotEmpty()) selectedPhotoIndex.coerceIn(remoteUrls.indices) else 0
+      val imageCacheVersion = "${property.updatedAt}#$imageRefreshVersion"
 
       AlertDialog(
         onDismissRequest = onDismiss,
@@ -1335,13 +1385,14 @@ fun PropertyDetailDialog(
                   .fillMaxWidth()
                   .height(175.dp)
                   .clip(RoundedCornerShape(10.dp))
+                  .clickable(enabled = remoteUrls.isNotEmpty()) { showLightbox = true }
               ) {
                 if (remoteUrls.isNotEmpty()) {
-                  AsyncImage(
-                    model = remoteUrls[safeIndex],
+                  DwelloRemotePropertyImage(
+                    imageUrl = remoteUrls[safeIndex],
+                    cacheVersion = imageCacheVersion,
+                    placeholderResId = property.imageResId,
                     contentDescription = property.titleEn,
-                    placeholder = painterResource(id = property.imageResId),
-                    error = painterResource(id = property.imageResId),
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
                   )
@@ -1387,11 +1438,11 @@ fun PropertyDetailDialog(
                         ),
                       shape = RoundedCornerShape(8.dp)
                     ) {
-                      AsyncImage(
-                        model = url,
+                      DwelloRemotePropertyImage(
+                        imageUrl = url,
+                        cacheVersion = imageCacheVersion,
+                        placeholderResId = property.imageResId,
                         contentDescription = "Photo ${index + 1}",
-                        placeholder = painterResource(id = property.imageResId),
-                        error = painterResource(id = property.imageResId),
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop
                       )
@@ -1419,7 +1470,7 @@ fun PropertyDetailDialog(
                   )
                   Spacer(modifier = Modifier.width(6.dp))
                   Text(
-                    text = "${DwelloStrings.verifiedListingLabel(currentLanguage)} - DWELLO HOMES Benin City",
+                    text = "${DwelloStrings.verifiedListingLabel(currentLanguage)} - HOMEPADI Benin City",
                     style = MaterialTheme.typography.labelSmall.copy(color = DeepNavyText, fontSize = 11.sp)
                   )
                 }
@@ -1456,6 +1507,8 @@ fun PropertyDetailDialog(
                 )
               )
               Spacer(modifier = Modifier.height(12.dp))
+              PropertySpecificationsCard(property = property, currentLanguage = currentLanguage)
+              Spacer(modifier = Modifier.height(12.dp))
               Surface(
                 color = VeryLightBlueBackground,
                 shape = RoundedCornerShape(10.dp),
@@ -1471,10 +1524,20 @@ fun PropertyDetailDialog(
                     )
                   )
                   Text(
-                    text = "Intermediary: Dwello Homes coordinates all physical inspections and communications directly.",
+                    text = "Intermediary: HOMEPADI coordinates all physical inspections and communications directly.",
                     style = MaterialTheme.typography.bodySmall.copy(color = NavyTextSecondary)
                   )
                 }
+              }
+              Spacer(modifier = Modifier.height(10.dp))
+              OutlinedButton(
+                onClick = { onPayRent(property) },
+                modifier = Modifier.fillMaxWidth(),
+                border = BorderStroke(1.5.dp, SkyBluePrimary)
+              ) {
+                Icon(Icons.Default.Payment, contentDescription = null, tint = SkyBluePrimary, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Pay Rent / Upload Receipt", color = SkyBluePrimary, fontWeight = FontWeight.Bold)
               }
             }
           }
@@ -1484,7 +1547,7 @@ fun PropertyDetailDialog(
             onClick = { onEnquire(property) },
             colors = ButtonDefaults.buttonColors(containerColor = SkyBluePrimary)
           ) {
-            Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
             Text(DwelloStrings.sendEnquiry(currentLanguage))
           }
@@ -1495,6 +1558,16 @@ fun PropertyDetailDialog(
           }
         }
       )
+
+      if (showLightbox) {
+        PropertyPhotoLightboxDialog(
+          imageUrls = remoteUrls,
+          initialIndex = safeIndex,
+          placeholderResId = property.imageResId,
+          cacheVersion = imageCacheVersion,
+          onDismiss = { showLightbox = false }
+        )
+      }
     }
   }
 }

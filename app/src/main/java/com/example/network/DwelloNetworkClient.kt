@@ -3,6 +3,8 @@ package com.example.network
 import android.content.Context
 import coil.Coil
 import coil.ImageLoader
+import coil.request.ImageRequest
+import com.example.BuildConfig
 import com.example.data.SessionTokenStore
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
@@ -11,11 +13,20 @@ import okhttp3.OkHttpClient
 import okhttp3.Response
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
+import java.net.URI
 import java.util.concurrent.TimeUnit
 
 object DwelloNetworkConfig {
-  const val BASE_URL = "https://dwellohomes-api.jimmynathan11.workers.dev/"
-  const val API_HOST = "dwellohomes-api.jimmynathan11.workers.dev"
+  val BASE_URL: String = normalizeBaseUrl(BuildConfig.DWELLO_API_BASE_URL)
+  val API_HOST: String = runCatching { URI(BASE_URL).host }
+    .getOrNull()
+    ?.takeIf { it.isNotBlank() }
+    ?: "dwellohomes-api.jimmynathan11.workers.dev"
+
+  fun normalizeBaseUrl(raw: String?): String {
+    val clean = raw?.trim().orEmpty().ifBlank { "https://dwellohomes-api.jimmynathan11.workers.dev/" }
+    return if (clean.endsWith("/")) clean else "$clean/"
+  }
 }
 
 /**
@@ -73,6 +84,21 @@ object DwelloNetworkClient {
       .create(DwelloApiService::class.java)
   }
 
+  fun buildPropertyImageRequest(
+    context: Context,
+    imageUrl: String,
+    cacheVersion: String? = null
+  ): ImageRequest {
+    val cleanVersion = cacheVersion?.trim()?.takeIf { it.isNotEmpty() }
+    val cacheKey = if (cleanVersion != null) "$imageUrl#v=$cleanVersion" else imageUrl
+    return ImageRequest.Builder(context)
+      .data(imageUrl)
+      .memoryCacheKey(cacheKey)
+      .diskCacheKey(cacheKey)
+      .crossfade(true)
+      .build()
+  }
+
   fun configureCoilImageLoader(
     context: Context,
     tokenStore: SessionTokenStore
@@ -87,6 +113,8 @@ object DwelloNetworkClient {
           if (!token.isNullOrBlank()) {
             builder.header("Authorization", "Bearer $token")
           }
+          // Prevent stale intermediate HTTP caching of updated admin/landlord images
+          builder.header("Cache-Control", "no-cache")
         }
         chain.proceed(builder.build())
       }
@@ -96,6 +124,9 @@ object DwelloNetworkClient {
 
     val loader = ImageLoader.Builder(context.applicationContext)
       .okHttpClient(imageClient)
+      // Worker serves /api/images/ with Cache-Control: public, max-age=31536000, immutable.
+      // Disabling cache header enforcement allows versioned/refreshed ImageRequests to load updated bytes cleanly.
+      .respectCacheHeaders(false)
       .crossfade(true)
       .build()
 

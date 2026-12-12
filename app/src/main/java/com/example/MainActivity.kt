@@ -40,6 +40,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -55,6 +56,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.AndroidKeystoreSessionTokenStore
 import com.example.data.AppLanguage
@@ -170,6 +174,30 @@ fun DwelloApp(repository: DwelloRepository? = null) {
           currentScreen = DwelloNavScreen.WELCOME
         }
       }
+    }
+  }
+
+  val lifecycleOwner = LocalLifecycleOwner.current
+  var hasPausedSinceLaunch by remember { mutableStateOf(false) }
+  DisposableEffect(lifecycleOwner, uiState.sessionStatus, authenticatedRole) {
+    val observer = LifecycleEventObserver { _, event ->
+      when (event) {
+        Lifecycle.Event.ON_PAUSE -> hasPausedSinceLaunch = true
+        Lifecycle.Event.ON_RESUME -> {
+          if (hasPausedSinceLaunch &&
+            uiState.sessionStatus == SessionStatus.AUTHENTICATED &&
+            authenticatedRole != null
+          ) {
+            hasPausedSinceLaunch = false
+            dwelloViewModel.refreshOnForeground()
+          }
+        }
+        else -> Unit
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose {
+      lifecycleOwner.lifecycle.removeObserver(observer)
     }
   }
 
@@ -474,7 +502,8 @@ fun DwelloApp(repository: DwelloRepository? = null) {
               onSubmitEnquiry = { propId, message, date ->
                 dwelloViewModel.submitEnquiry(propId, message, date)
               },
-              onResetEnquiryState = { dwelloViewModel.resetEnquirySubmissionState() }
+              onResetEnquiryState = { dwelloViewModel.resetEnquirySubmissionState() },
+              imageRefreshVersion = uiState.imageRefreshVersion
             )
           }
         }
@@ -526,7 +555,8 @@ fun DwelloApp(repository: DwelloRepository? = null) {
               onResetEnquiryState = { dwelloViewModel.resetEnquirySubmissionState() },
               onOpenMessageWithLandlord = { _ ->
                 navigateWithRoleGuard(DwelloNavScreen.MESSAGES)
-              }
+              },
+              imageRefreshVersion = uiState.imageRefreshVersion
             )
           }
         }
@@ -665,7 +695,9 @@ fun DwelloApp(repository: DwelloRepository? = null) {
               onClearFeedback = { dwelloViewModel.clearLandlordFeedback() },
               onBackToHome = {
                 navigateWithRoleGuard(DwelloNavScreen.LANDLORD_HOME)
-              }
+              },
+              imageRefreshVersion = uiState.imageRefreshVersion,
+              landlordEditSuccessCount = uiState.landlordEditSuccessCount
             )
           }
         }

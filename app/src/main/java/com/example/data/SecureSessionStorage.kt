@@ -161,3 +161,120 @@ class AndroidKeystoreSessionTokenStore(context: Context) : SessionTokenStore {
     private const val KEY_EXPIRES_AT = "session_expires_at"
   }
 }
+
+/**
+ * Stores ONLY server-confirmed PropertyPhotoRecord metadata (R2 URLs/keys + IDs) returned by the Worker.
+ * Strictly namespaced by userId and propertyId so landlord photos survive app restarts and re-logins
+ * even when GET /api/landlord/properties omits the images array and GET /api/properties/{id} is tenant-only.
+ */
+interface ConfirmedPropertyImagesStore {
+  fun saveConfirmedImages(userId: String, propertyId: String, images: List<PropertyPhotoRecord>)
+  fun getConfirmedImages(userId: String, propertyId: String): List<PropertyPhotoRecord>
+  fun removeConfirmedImages(userId: String, propertyId: String)
+}
+
+class InMemoryConfirmedPropertyImagesStore : ConfirmedPropertyImagesStore {
+  private val entries = mutableMapOf<String, List<PropertyPhotoRecord>>()
+
+  @Synchronized
+  override fun saveConfirmedImages(userId: String, propertyId: String, images: List<PropertyPhotoRecord>) {
+    val cleanUser = userId.trim()
+    val cleanProp = propertyId.trim()
+    if (cleanUser.isEmpty() || cleanProp.isEmpty()) return
+    val serverOnly = images.filter { record ->
+      val url = record.imageUrl.trim()
+      url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)
+    }.sortedBy { it.displayOrder }
+    val key = "$cleanUser:$cleanProp"
+    if (serverOnly.isEmpty()) {
+      entries.remove(key)
+    } else {
+      entries[key] = serverOnly
+    }
+  }
+
+  @Synchronized
+  override fun getConfirmedImages(userId: String, propertyId: String): List<PropertyPhotoRecord> {
+    val cleanUser = userId.trim()
+    val cleanProp = propertyId.trim()
+    if (cleanUser.isEmpty() || cleanProp.isEmpty()) return emptyList()
+    return entries["$cleanUser:$cleanProp"].orEmpty()
+  }
+
+  @Synchronized
+  override fun removeConfirmedImages(userId: String, propertyId: String) {
+    val cleanUser = userId.trim()
+    val cleanProp = propertyId.trim()
+    if (cleanUser.isEmpty() || cleanProp.isEmpty()) return
+    entries.remove("$cleanUser:$cleanProp")
+  }
+}
+
+class SharedPreferencesConfirmedPropertyImagesStore(context: Context) : ConfirmedPropertyImagesStore {
+  private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+  @Synchronized
+  override fun saveConfirmedImages(userId: String, propertyId: String, images: List<PropertyPhotoRecord>) {
+    val cleanUser = userId.trim()
+    val cleanProp = propertyId.trim()
+    if (cleanUser.isEmpty() || cleanProp.isEmpty()) return
+    val serverOnly = images.filter { record ->
+      val url = record.imageUrl.trim()
+      url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)
+    }.sortedBy { it.displayOrder }
+    val key = "$cleanUser:$cleanProp"
+    if (serverOnly.isEmpty()) {
+      prefs.edit().remove(key).apply()
+      return
+    }
+    val jsonArray = org.json.JSONArray()
+    serverOnly.forEach { rec ->
+      val obj = org.json.JSONObject()
+      if (!rec.id.isNullOrBlank()) obj.put("id", rec.id)
+      if (!rec.imageKey.isNullOrBlank()) obj.put("imageKey", rec.imageKey)
+      obj.put("imageUrl", rec.imageUrl)
+      obj.put("displayOrder", rec.displayOrder)
+      jsonArray.put(obj)
+    }
+    prefs.edit().putString(key, jsonArray.toString()).apply()
+  }
+
+  @Synchronized
+  override fun getConfirmedImages(userId: String, propertyId: String): List<PropertyPhotoRecord> {
+    val cleanUser = userId.trim()
+    val cleanProp = propertyId.trim()
+    if (cleanUser.isEmpty() || cleanProp.isEmpty()) return emptyList()
+    val raw = prefs.getString("$cleanUser:$cleanProp", null) ?: return emptyList()
+    return runCatching {
+      val arr = org.json.JSONArray(raw)
+      buildList {
+        for (i in 0 until arr.length()) {
+          val obj = arr.optJSONObject(i) ?: continue
+          val url = obj.optString("imageUrl").trim()
+          if (url.isNotEmpty()) {
+            add(
+              PropertyPhotoRecord(
+                id = obj.optString("id").takeIf { it.isNotBlank() },
+                imageKey = obj.optString("imageKey").takeIf { it.isNotBlank() },
+                imageUrl = url,
+                displayOrder = obj.optInt("displayOrder", i)
+              )
+            )
+          }
+        }
+      }.sortedBy { it.displayOrder }
+    }.getOrElse { emptyList() }
+  }
+
+  @Synchronized
+  override fun removeConfirmedImages(userId: String, propertyId: String) {
+    val cleanUser = userId.trim()
+    val cleanProp = propertyId.trim()
+    if (cleanUser.isEmpty() || cleanProp.isEmpty()) return
+    prefs.edit().remove("$cleanUser:$cleanProp").apply()
+  }
+
+  companion object {
+    private const val PREFS_NAME = "dwello_confirmed_property_images_v1"
+  }
+}

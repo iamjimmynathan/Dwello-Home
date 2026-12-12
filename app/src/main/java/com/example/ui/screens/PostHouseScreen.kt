@@ -35,6 +35,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
@@ -92,6 +94,7 @@ import com.example.data.DwelloMappers
 import com.example.data.DwelloStrings
 import com.example.data.PropertyFormValidator
 import com.example.data.PropertyPhotoValidator
+import com.example.data.PropertySpecificationsCodec
 import com.example.data.RentalPeriod
 import com.example.data.SamplePropertyData
 import com.example.data.SelectedPhotoItem
@@ -143,6 +146,7 @@ fun PostHouseScreen(
   // Step 1: Basic Information
   var propertyTitle by remember { mutableStateOf("") }
   var selectedPropertyType by remember { mutableStateOf(SamplePropertyData.propertyTypesList.first()) }
+  var selectedRentalCategory by remember { mutableStateOf(SamplePropertyData.rentalCategoriesList.first()) }
   var propertyDescription by remember { mutableStateOf("") }
 
   // Step 2: Location
@@ -152,14 +156,16 @@ fun PostHouseScreen(
 
   // Step 3: Rent & Facilities
   var rentAmountString by remember { mutableStateOf("") }
+  var cautionDepositString by remember { mutableStateOf("") }
+  var otherChargesString by remember { mutableStateOf("") }
   var rentalPeriod by remember { mutableStateOf(RentalPeriod.YEARLY) }
   var bedroomsCount by remember { mutableIntStateOf(1) }
   var bathroomsCount by remember { mutableIntStateOf(1) }
   val selectedFacilities = remember {
     mutableStateListOf(
-      "Water",
-      "Electricity",
-      "Security"
+      "24/7 Power Supply",
+      "Borehole / Clean Water",
+      "Security / Gatehouse"
     )
   }
   var additionalFacilitiesText by remember { mutableStateOf("") }
@@ -215,13 +221,14 @@ fun PostHouseScreen(
     handleTopOrSystemBack()
   }
 
-  // Zero-permission Photo Picker for multiple photos
+  // Zero-permission Photo Picker for multiple photos (up to 12)
   val multiPhotoPickerLauncher = rememberLauncherForActivityResult(
-    contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10)
+    contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 12)
   ) { uris: List<Uri> ->
     if (uris.isNotEmpty()) {
       var rejectedUnsupported = false
       uris.forEach { uri ->
+        if (selectedPhotos.size >= 12) return@forEach
         val uriStr = uri.toString()
         val mimeType = runCatching { context.contentResolver.getType(uri) }.getOrNull()
         if (PropertyPhotoValidator.isSupportedImage(uriStr, mimeType)) {
@@ -288,9 +295,13 @@ fun PostHouseScreen(
         val result = PropertyFormValidator.validateStep2(
           city = city,
           neighbourhood = selectedNeighbourhood,
-          streetDescription = streetDescription
+          streetDescription = streetDescription,
+          state = "Edo",
+          landmark = streetDescription
         )
-        cityError = if (result.cityError != null) DwelloStrings.errorCityRequired(currentLanguage) else null
+        cityError = result.cityError?.let {
+          if (it.contains("City is required", ignoreCase = true)) DwelloStrings.errorCityRequired(currentLanguage) else it
+        }
         neighbourhoodError = if (result.neighbourhoodError != null) DwelloStrings.errorNeighbourhoodRequired(currentLanguage) else null
         streetError = if (result.streetError != null) DwelloStrings.errorStreetRequired(currentLanguage) else null
         if (result.isValid) currentStep = 3
@@ -325,7 +336,13 @@ fun PostHouseScreen(
 
   fun submitPropertyListing() {
     val s1 = PropertyFormValidator.validateStep1(propertyTitle, selectedPropertyType, propertyDescription)
-    val s2 = PropertyFormValidator.validateStep2(city, selectedNeighbourhood, streetDescription)
+    val s2 = PropertyFormValidator.validateStep2(
+      city = city,
+      neighbourhood = selectedNeighbourhood,
+      streetDescription = streetDescription,
+      state = "Edo",
+      landmark = streetDescription
+    )
     val rentVal = rentAmountString.toLongOrNull() ?: 0L
     val s3 = PropertyFormValidator.validateStep3(rentVal, bedroomsCount, bathroomsCount)
     val s4 = PropertyFormValidator.validateStep4(selectedPhotos.toList())
@@ -338,7 +355,9 @@ fun PostHouseScreen(
       return
     }
     if (!s2.isValid) {
-      cityError = if (s2.cityError != null) DwelloStrings.errorCityRequired(currentLanguage) else null
+      cityError = s2.cityError?.let {
+        if (it.contains("City is required", ignoreCase = true)) DwelloStrings.errorCityRequired(currentLanguage) else it
+      }
       neighbourhoodError = if (s2.neighbourhoodError != null) DwelloStrings.errorNeighbourhoodRequired(currentLanguage) else null
       streetError = if (s2.streetError != null) DwelloStrings.errorStreetRequired(currentLanguage) else null
       currentStep = 2
@@ -355,21 +374,25 @@ fun PostHouseScreen(
       return
     }
 
-    val facilitiesList = selectedFacilities.joinToString(", ")
-    val extraNotes = additionalFacilitiesText.trim()
-    val fullDescription = buildString {
-      append(propertyDescription.trim())
-      if (facilitiesList.isNotEmpty()) {
-        append("\n\nFacilities: $facilitiesList")
-      }
-      if (extraNotes.isNotEmpty()) {
-        append("\nAdditional facilities: $extraNotes")
-      }
-    }
-
     val cleanCity = city.trim().ifBlank { "Benin City" }
     val cleanStreet = streetDescription.trim()
     val composedFullAddress = "$cleanStreet, $selectedNeighbourhood, $cleanCity"
+    val extraNotes = additionalFacilitiesText.trim()
+    val descWithExtra = buildString {
+      append(propertyDescription.trim())
+      if (extraNotes.isNotEmpty()) {
+        append("\n\nAdditional facilities: $extraNotes")
+      }
+    }
+    val fullDescription = PropertySpecificationsCodec.serialize(
+      description = descWithExtra,
+      rentalCategory = selectedRentalCategory,
+      state = "Edo",
+      cityArea = cleanCity,
+      cautionDeposit = cautionDepositString.toLongOrNull()?.takeIf { it > 0L },
+      otherCharges = otherChargesString.toLongOrNull()?.takeIf { it > 0L },
+      amenities = selectedFacilities.toList()
+    )
 
     onSubmitProperty(
       propertyTitle.trim(),
@@ -537,6 +560,54 @@ fun PostHouseScreen(
                 }
               }
 
+              Spacer(modifier = Modifier.height(16.dp))
+
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+              ) {
+                OutlinedTextField(
+                  value = cautionDepositString,
+                  onValueChange = { cautionDepositString = it.filter { ch -> ch.isDigit() } },
+                  label = { Text("Caution Deposit (₦)") },
+                  placeholder = { Text("Optional") },
+                  enabled = !isSubmitting,
+                  prefix = { Text("₦ ", fontWeight = FontWeight.Bold, color = SkyBluePrimary) },
+                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                  modifier = Modifier
+                    .weight(1f)
+                    .testTag("caution_deposit_input"),
+                  singleLine = true,
+                  shape = RoundedCornerShape(12.dp),
+                  colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = VeryLightBlueBackground,
+                    unfocusedContainerColor = VeryLightBlueBackground,
+                    focusedBorderColor = SkyBluePrimary,
+                    unfocusedBorderColor = SoftBlueBorder
+                  )
+                )
+                OutlinedTextField(
+                  value = otherChargesString,
+                  onValueChange = { otherChargesString = it.filter { ch -> ch.isDigit() } },
+                  label = { Text("Other Charges (₦)") },
+                  placeholder = { Text("Optional") },
+                  enabled = !isSubmitting,
+                  prefix = { Text("₦ ", fontWeight = FontWeight.Bold, color = SkyBluePrimary) },
+                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                  modifier = Modifier
+                    .weight(1f)
+                    .testTag("other_charges_input"),
+                  singleLine = true,
+                  shape = RoundedCornerShape(12.dp),
+                  colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = VeryLightBlueBackground,
+                    unfocusedContainerColor = VeryLightBlueBackground,
+                    focusedBorderColor = SkyBluePrimary,
+                    unfocusedBorderColor = SoftBlueBorder
+                  )
+                )
+              }
+
               Spacer(modifier = Modifier.height(18.dp))
 
               Text(
@@ -650,6 +721,54 @@ fun PostHouseScreen(
               Spacer(modifier = Modifier.height(18.dp))
 
               Text(
+                text = if (currentLanguage == AppLanguage.ENGLISH) "Rental Category" else "Rent Category",
+                style = MaterialTheme.typography.labelLarge.copy(
+                  fontWeight = FontWeight.Bold,
+                  color = DeepNavyText
+                )
+              )
+              Spacer(modifier = Modifier.height(8.dp))
+              FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                SamplePropertyData.rentalCategoriesList.forEach { cat ->
+                  val isSelected = selectedRentalCategory == cat
+                  FilterChip(
+                    selected = isSelected,
+                    enabled = !isSubmitting,
+                    onClick = { selectedRentalCategory = cat },
+                    label = {
+                      Text(
+                        text = cat,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                          fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                        )
+                      )
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                      selectedContainerColor = SkyBluePrimary,
+                      selectedLabelColor = Color.White,
+                      containerColor = Color.White,
+                      labelColor = DeepNavyText
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                      enabled = true,
+                      selected = isSelected,
+                      borderColor = SoftBlueBorder,
+                      selectedBorderColor = SkyBluePrimary,
+                      borderWidth = 1.dp
+                    ),
+                    modifier = Modifier.testTag("rental_category_chip_$cat")
+                  )
+                }
+              }
+
+              Spacer(modifier = Modifier.height(18.dp))
+
+              Text(
                 text = DwelloStrings.descriptionLabel(currentLanguage),
                 style = MaterialTheme.typography.labelLarge.copy(
                   fontWeight = FontWeight.Bold,
@@ -705,6 +824,24 @@ fun PostHouseScreen(
               .fillMaxWidth()
               .testTag("post_house_step_2")
           ) {
+              Surface(
+                color = SoftBlueAccent,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, SoftBlueBorder),
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                Text(
+                  text = "Active Service Area: Edo State • Benin City, Nigeria",
+                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                  style = MaterialTheme.typography.labelMedium.copy(
+                    color = SkyBluePrimary,
+                    fontWeight = FontWeight.Bold
+                  )
+                )
+              }
+
+              Spacer(modifier = Modifier.height(14.dp))
+
               Text(
                 text = DwelloStrings.cityLabel(currentLanguage),
                 style = MaterialTheme.typography.labelLarge.copy(
@@ -1335,7 +1472,7 @@ fun PostHouseScreen(
                             shape = RoundedCornerShape(6.dp)
                           ) {
                             Text(
-                              text = "Photo ${index + 1}",
+                              text = if (index == 0) "Photo 1 (Cover)" else "Photo ${index + 1}",
                               modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                               style = MaterialTheme.typography.labelSmall.copy(
                                 color = Color.White,
@@ -1349,8 +1486,39 @@ fun PostHouseScreen(
 
                         Row(
                           modifier = Modifier.fillMaxWidth(),
-                          horizontalArrangement = Arrangement.spacedBy(8.dp)
+                          horizontalArrangement = Arrangement.spacedBy(8.dp),
+                          verticalAlignment = Alignment.CenterVertically
                         ) {
+                          if (selectedPhotos.size > 1) {
+                            IconButton(
+                              onClick = {
+                                if (index > 0) {
+                                  val item = selectedPhotos.removeAt(index)
+                                  selectedPhotos.add(index - 1, item)
+                                }
+                              },
+                              enabled = !isSubmitting && index > 0,
+                              modifier = Modifier
+                                .size(48.dp)
+                                .testTag("move_photo_up_$index")
+                            ) {
+                              Icon(Icons.Default.ArrowUpward, contentDescription = "Move photo up", tint = if (index > 0) SkyBluePrimary else NavyTextSecondary.copy(alpha = 0.4f))
+                            }
+                            IconButton(
+                              onClick = {
+                                if (index < selectedPhotos.lastIndex) {
+                                  val item = selectedPhotos.removeAt(index)
+                                  selectedPhotos.add(index + 1, item)
+                                }
+                              },
+                              enabled = !isSubmitting && index < selectedPhotos.lastIndex,
+                              modifier = Modifier
+                                .size(48.dp)
+                                .testTag("move_photo_down_$index")
+                            ) {
+                              Icon(Icons.Default.ArrowDownward, contentDescription = "Move photo down", tint = if (index < selectedPhotos.lastIndex) SkyBluePrimary else NavyTextSecondary.copy(alpha = 0.4f))
+                            }
+                          }
                           OutlinedButton(
                             onClick = {
                               replacingPhotoIndex = index
@@ -1494,6 +1662,7 @@ fun PostHouseScreen(
               ) {
                 ReviewKeyValueRow("Title", propertyTitle)
                 ReviewKeyValueRow("Property Type", selectedPropertyType)
+                ReviewKeyValueRow("Rental Category", selectedRentalCategory)
                 ReviewKeyValueRow("Description", propertyDescription)
               }
 
@@ -1507,7 +1676,7 @@ fun PostHouseScreen(
                 editTestTag = "review_edit_step_2",
                 isEnabled = !isSubmitting
               ) {
-                ReviewKeyValueRow("City", city.ifBlank { "Benin City" })
+                ReviewKeyValueRow("State / City", "Edo State • ${city.ifBlank { "Benin City" }}")
                 ReviewKeyValueRow("Neighbourhood", selectedNeighbourhood)
                 ReviewKeyValueRow("Street / Area", streetDescription)
               }
@@ -1516,6 +1685,8 @@ fun PostHouseScreen(
 
               // Section 3 Review Card
               val rentLong = rentAmountString.toLongOrNull() ?: 0L
+              val cautionLong = cautionDepositString.toLongOrNull()?.takeIf { it > 0L }
+              val chargesLong = otherChargesString.toLongOrNull()?.takeIf { it > 0L }
               val periodText = if (rentalPeriod == RentalPeriod.MONTHLY) {
                 DwelloStrings.periodMonthly(currentLanguage)
               } else {
@@ -1529,6 +1700,12 @@ fun PostHouseScreen(
                 isEnabled = !isSubmitting
               ) {
                 ReviewKeyValueRow("Rent", "${DwelloMappers.formatNaira(rentLong)} ($periodText)")
+                if (cautionLong != null) {
+                  ReviewKeyValueRow("Caution Deposit", DwelloMappers.formatNaira(cautionLong))
+                }
+                if (chargesLong != null) {
+                  ReviewKeyValueRow("Other Charges", DwelloMappers.formatNaira(chargesLong))
+                }
                 ReviewKeyValueRow("Rooms", "$bedroomsCount Bedrooms • $bathroomsCount Bathrooms")
                 ReviewKeyValueRow(
                   "Facilities",

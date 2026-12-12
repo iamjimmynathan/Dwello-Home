@@ -2,30 +2,36 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// DWELLO HOMES Redesigned Palette: Sky Blue & Clean Modern Navy
-// Primary colour: Sky blue (#168BE8)
+// HOMEPADI Official Palette (https://homepadi.com.ng)
 val SkyBluePrimary = Color(0xFF168BE8)
-val SkyBlueDark = Color(0xFF0F6BB7)
+val SkyBlueDark = Color(0xFF1277C9)
 val SkyBlueLight = Color(0xFF42A5F5)
+val DeepHeroBlue = Color(0xFF1B4A73)
 
-// Light background: Very light blue (#EAF5FF)
 val VeryLightBlueBackground = Color(0xFFEAF5FF)
+val CanvasBackground = Color(0xFFF8FBFF)
+val MainBackgroundWhite = Color(0xFFF8FBFF)
 
-// Main background: White (#FFFFFF)
-val MainBackgroundWhite = Color(0xFFFFFFFF)
-
-// Text: Deep navy (#263746)
 val DeepNavyText = Color(0xFF263746)
+val DeepSlateDark = Color(0xFF1B2834)
 val NavyTextSecondary = Color(0xFF5A6D80)
 val NavyTextMuted = Color(0xFF8699A8)
 
-// Secondary accents: Soft blue (#D5EAFE)
 val SoftBlueAccent = Color(0xFFD5EAFE)
-val SoftBlueBorder = Color(0xFFC7E2FD)
+val SoftBlueBorder = Color(0xFFD5EAFE)
 
 val CardSurfaceWhite = Color(0xFFFFFFFF)
-val CardBorderSubtle = Color(0xFFE5EFF8)
+val CardBorderSubtle = Color(0xFFD5EAFE)
 
-val WarmAmberAccent = Color(0xFFF59E0B)
+val WarmAmberAccent = Color(0xFFD97706)
+val AmberNoticeBg = Color(0xFFFFFBEB)
+val AmberNoticeBorder = Color(0xFFFCD34D)
+val AmberNoticeText = Color(0xFF78350F)
+
 val ErrorRed = Color(0xFFDC2626)
-val SuccessGreen = Color(0xFF16A34A)
+val ErrorBg = Color(0xFFFEF2F2)
+val ErrorBorder = Color(0xFFFECACA)
+
+val SuccessGreen = Color(0xFF059669)
+val SuccessBg = Color(0xFFECFDF5)
+val SuccessBorder = Color(0xFFA7F3D0)

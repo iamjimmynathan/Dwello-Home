@@ -268,9 +268,9 @@ fun NigerianPhoneInputField(
       text = {
         Text(
           text = if (currentLanguage == AppLanguage.ENGLISH)
-            "Dwello Homes serves Benin City, Nigeria (+234). You can enter your number starting with 0 (e.g. 0803 123 4567), 10 digits (8031234567), or +234 (e.g. +2348031234567). All valid numbers are normalized consistently to +234 format."
+            "HOMEPADI serves Benin City, Edo State, Nigeria (+234). You can enter your number starting with 0 (e.g. 0803 123 4567), 10 digits (8031234567), or +234 (e.g. +2348031234567). All valid numbers are normalized consistently to +234 format."
           else
-            "Dwello Homes dey work for Benin City, Nigeria (+234). You fit type your number with 0 (like 0803 123 4567), 10 digits, or +234. All numbers go save cleanly as +234 format.",
+            "HOMEPADI dey work for Benin City, Nigeria (+234). You fit type your number with 0 (like 0803 123 4567), 10 digits, or +234. All numbers go save cleanly as +234 format.",
           style = MaterialTheme.typography.bodyMedium.copy(color = DeepNavyText, lineHeight = 20.sp)
         )
       },

@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,15 +17,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.EventNote
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MailOutline
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -40,8 +42,13 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -81,6 +88,7 @@ fun MessagesScreen(
   modifier: Modifier = Modifier
 ) {
   val context = LocalContext.current
+  var selectedStatusFilter by remember { mutableStateOf<EnquiryStatus?>(null) }
 
   Column(
     modifier = modifier
@@ -112,7 +120,7 @@ fun MessagesScreen(
                 } else {
                   "My House Enquiries"
                 }
-                AuthAccountRole.LANDLORD -> if (currentLanguage == AppLanguage.ENGLISH) {
+                AuthAccountRole.LANDLORD, AuthAccountRole.ADMIN -> if (currentLanguage == AppLanguage.ENGLISH) {
                   "Tenant Property Enquiries"
                 } else {
                   "Tenant House Enquiries"
@@ -126,11 +134,11 @@ fun MessagesScreen(
             Text(
               text = when (userRole) {
                 AuthAccountRole.TENANT -> if (currentLanguage == AppLanguage.ENGLISH) {
-                  "Track inspection requests sent to Dwello Homes"
+                  "Track inspection requests sent through HOMEPADI"
                 } else {
-                  "Track house inspection requests wey you send to Dwello Homes"
+                  "Track house inspection requests wey you send to HOMEPADI"
                 }
-                AuthAccountRole.LANDLORD -> if (currentLanguage == AppLanguage.ENGLISH) {
+                AuthAccountRole.LANDLORD, AuthAccountRole.ADMIN -> if (currentLanguage == AppLanguage.ENGLISH) {
                   "Manage tenant inspection enquiries for your properties"
                 } else {
                   "Check and update enquiries wey tenants send for your houses"
@@ -149,6 +157,36 @@ fun MessagesScreen(
               contentDescription = "Refresh enquiries",
               tint = SkyBluePrimary
             )
+          }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          val filterOptions = listOf<Pair<String, EnquiryStatus?>>(
+            "All" to null,
+            "New" to EnquiryStatus.NEW,
+            "Contacted" to EnquiryStatus.CONTACTED,
+            "Closed" to EnquiryStatus.CLOSED
+          )
+          items(filterOptions) { (label, status) ->
+            val selected = selectedStatusFilter == status
+            Surface(
+              modifier = Modifier
+                .clip(RoundedCornerShape(18.dp))
+                .clickable { selectedStatusFilter = status },
+              color = if (selected) SkyBluePrimary else VeryLightBlueBackground,
+              shape = RoundedCornerShape(18.dp),
+              border = BorderStroke(1.dp, if (selected) SkyBluePrimary else SoftBlueBorder)
+            ) {
+              Text(
+                text = label,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                style = MaterialTheme.typography.labelMedium.copy(
+                  color = if (selected) Color.White else DeepNavyText,
+                  fontWeight = FontWeight.Bold
+                )
+              )
+            }
           }
         }
         Spacer(modifier = Modifier.height(14.dp))
@@ -176,15 +214,8 @@ fun MessagesScreen(
                 CircularProgressIndicator(color = SkyBluePrimary)
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                  text = if (currentLanguage == AppLanguage.ENGLISH) {
-                    "Loading enquiries..."
-                  } else {
-                    "Dey load enquiries..."
-                  },
-                  style = MaterialTheme.typography.bodyMedium.copy(
-                    color = DeepNavyText,
-                    fontWeight = FontWeight.SemiBold
-                  )
+                  text = if (currentLanguage == AppLanguage.ENGLISH) "Loading enquiries..." else "Dey load enquiries...",
+                  style = MaterialTheme.typography.bodyMedium.copy(color = DeepNavyText, fontWeight = FontWeight.SemiBold)
                 )
               }
             }
@@ -208,20 +239,9 @@ fun MessagesScreen(
                   .padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
               ) {
-                Icon(
-                  imageVector = Icons.Default.Warning,
-                  contentDescription = null,
-                  tint = Color(0xFFDC2626),
-                  modifier = Modifier.size(32.dp)
-                )
+                Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFDC2626), modifier = Modifier.size(32.dp))
                 Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                  text = enquiriesState.message,
-                  style = MaterialTheme.typography.bodyMedium.copy(
-                    color = Color(0xFF991B1B),
-                    fontWeight = FontWeight.Medium
-                  )
-                )
+                Text(enquiriesState.message, style = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFF991B1B)))
                 Spacer(modifier = Modifier.height(12.dp))
                 Button(
                   onClick = onRefreshEnquiries,
@@ -238,7 +258,9 @@ fun MessagesScreen(
         }
 
         is AsyncResourceState.Success -> {
-          val enquiries = enquiriesState.data
+          val enquiries = enquiriesState.data.filter {
+            selectedStatusFilter == null || it.status == selectedStatusFilter
+          }
           if (enquiries.isEmpty()) {
             item {
               Card(
@@ -256,31 +278,15 @@ fun MessagesScreen(
                     .padding(28.dp),
                   horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                  Icon(
-                    imageVector = Icons.Default.MailOutline,
-                    contentDescription = null,
-                    tint = SkyBluePrimary,
-                    modifier = Modifier.size(40.dp)
-                  )
+                  Icon(Icons.Default.MailOutline, contentDescription = null, tint = SkyBluePrimary, modifier = Modifier.size(40.dp))
                   Spacer(modifier = Modifier.height(10.dp))
                   Text(
                     text = if (userRole == AuthAccountRole.TENANT) {
-                      if (currentLanguage == AppLanguage.ENGLISH) {
-                        "You haven't submitted any property enquiries yet."
-                      } else {
-                        "You never send any house enquiry yet."
-                      }
+                      "No enquiries matching this view."
                     } else {
-                      if (currentLanguage == AppLanguage.ENGLISH) {
-                        "No tenant enquiries received yet."
-                      } else {
-                        "No tenant enquiry don enter yet."
-                      }
+                      "No tenant enquiries received yet."
                     },
-                    style = MaterialTheme.typography.titleSmall.copy(
-                      fontWeight = FontWeight.Bold,
-                      color = DeepNavyText
-                    )
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, color = DeepNavyText)
                   )
                   Spacer(modifier = Modifier.height(4.dp))
                   Text(
@@ -309,7 +315,6 @@ fun MessagesScreen(
         }
       }
 
-      // Dwello Coordinator Support Card
       item {
         Spacer(modifier = Modifier.height(12.dp))
         Card(
@@ -321,14 +326,11 @@ fun MessagesScreen(
           Column(modifier = Modifier.padding(16.dp)) {
             Text(
               text = if (currentLanguage == AppLanguage.ENGLISH) {
-                "Dwello Homes Inspection Desk"
+                "HOMEPADI Inspection Desk"
               } else {
-                "Dwello Homes Inspection Help Desk"
+                "HOMEPADI Inspection Help Desk"
               },
-              style = MaterialTheme.typography.titleSmall.copy(
-                fontWeight = FontWeight.Bold,
-                color = DeepNavyText
-              )
+              style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, color = DeepNavyText)
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
@@ -342,8 +344,7 @@ fun MessagesScreen(
             Spacer(modifier = Modifier.height(12.dp))
             Button(
               onClick = {
-                val intent = Intent(Intent.ACTION_DIAL, Uri.parse(DwelloSupportConfig.SUPPORT_TEL_URI))
-                context.startActivity(intent)
+                context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse(DwelloSupportConfig.SUPPORT_TEL_URI)))
               },
               colors = ButtonDefaults.buttonColors(containerColor = SkyBluePrimary),
               shape = RoundedCornerShape(10.dp),
@@ -354,7 +355,7 @@ fun MessagesScreen(
             ) {
               Icon(Icons.Default.Call, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(8.dp))
-              Text("Call Dwello Support (${DwelloSupportConfig.SUPPORT_PHONE})", fontWeight = FontWeight.Bold)
+              Text("Call HOMEPADI Support (${DwelloSupportConfig.SUPPORT_PHONE})", fontWeight = FontWeight.Bold)
             }
           }
         }
@@ -386,10 +387,7 @@ fun MessagesScreen(
         Text(text = feedbackMsg, style = MaterialTheme.typography.bodyMedium.copy(color = DeepNavyText))
       },
       confirmButton = {
-        Button(
-          onClick = onClearFeedback,
-          colors = ButtonDefaults.buttonColors(containerColor = SkyBluePrimary)
-        ) {
+        Button(onClick = onClearFeedback, colors = ButtonDefaults.buttonColors(containerColor = SkyBluePrimary)) {
           Text("OK")
         }
       }
@@ -428,54 +426,30 @@ private fun EnquiryCard(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
       ) {
-        Surface(
-          color = badgeBg,
-          shape = RoundedCornerShape(6.dp)
-        ) {
+        Surface(color = badgeBg, shape = RoundedCornerShape(6.dp)) {
           Text(
             text = if (currentLanguage == AppLanguage.ENGLISH) enquiry.statusEn else enquiry.statusPidgin,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-            style = MaterialTheme.typography.labelSmall.copy(
-              color = badgeText,
-              fontWeight = FontWeight.Bold,
-              fontSize = 11.sp
-            )
+            style = MaterialTheme.typography.labelSmall.copy(color = badgeText, fontWeight = FontWeight.Bold, fontSize = 11.sp)
           )
         }
-
         if (enquiry.propertyPrice.isNotBlank()) {
           Text(
             text = enquiry.propertyPrice,
-            style = MaterialTheme.typography.labelLarge.copy(
-              fontWeight = FontWeight.ExtraBold,
-              color = SkyBluePrimary
-            )
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold, color = SkyBluePrimary)
           )
         }
       }
 
       Spacer(modifier = Modifier.height(8.dp))
-
-      Text(
-        text = enquiry.propertyTitle,
-        style = MaterialTheme.typography.titleSmall.copy(
-          fontWeight = FontWeight.Bold,
-          color = DeepNavyText
-        )
-      )
-
+      Text(enquiry.propertyTitle, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, color = DeepNavyText))
       Spacer(modifier = Modifier.height(4.dp))
 
       Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-          imageVector = Icons.Default.LocationOn,
-          contentDescription = null,
-          tint = SkyBluePrimary,
-          modifier = Modifier.size(15.dp)
-        )
+        Icon(Icons.Default.LocationOn, contentDescription = null, tint = SkyBluePrimary, modifier = Modifier.size(15.dp))
         Spacer(modifier = Modifier.width(4.dp))
         Text(
-          text = if (userRole == AuthAccountRole.LANDLORD) {
+          text = if (userRole == AuthAccountRole.LANDLORD || userRole == AuthAccountRole.ADMIN) {
             "${enquiry.propertyArea}, Benin City • Tenant: ${enquiry.tenantName}"
           } else {
             "${enquiry.propertyArea}, Benin City"
@@ -485,76 +459,47 @@ private fun EnquiryCard(
       }
 
       Spacer(modifier = Modifier.height(8.dp))
-
       Surface(
         color = VeryLightBlueBackground,
         shape = RoundedCornerShape(8.dp),
         border = BorderStroke(1.dp, SoftBlueBorder),
         modifier = Modifier.fillMaxWidth()
       ) {
-        Row(
-          modifier = Modifier.padding(10.dp),
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          Icon(
-            imageVector = Icons.Default.EventNote,
-            contentDescription = null,
-            tint = SkyBluePrimary,
-            modifier = Modifier.size(16.dp)
-          )
+        Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+          Icon(Icons.Default.Schedule, contentDescription = null, tint = SkyBluePrimary, modifier = Modifier.size(16.dp))
           Spacer(modifier = Modifier.width(6.dp))
           Text(
             text = "Preferred Inspection: ${enquiry.preferredInspectionDate}",
-            style = MaterialTheme.typography.labelMedium.copy(
-              color = DeepNavyText,
-              fontWeight = FontWeight.SemiBold
-            )
+            style = MaterialTheme.typography.labelMedium.copy(color = DeepNavyText, fontWeight = FontWeight.SemiBold)
           )
         }
       }
 
       if (enquiry.message.isNotBlank()) {
         Spacer(modifier = Modifier.height(8.dp))
-        Text(
-          text = enquiry.message,
-          style = MaterialTheme.typography.bodySmall.copy(
-            color = DeepNavyText,
-            lineHeight = 18.sp
-          )
-        )
+        Text(enquiry.message, style = MaterialTheme.typography.bodySmall.copy(color = DeepNavyText, lineHeight = 18.sp))
       }
 
       if (userRole == AuthAccountRole.LANDLORD && enquiry.status != EnquiryStatus.CLOSED) {
         Spacer(modifier = Modifier.height(10.dp))
         HorizontalDivider(color = SoftBlueBorder.copy(alpha = 0.5f))
         Spacer(modifier = Modifier.height(10.dp))
-
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           if (enquiry.status != EnquiryStatus.CONTACTED) {
             OutlinedButton(
               onClick = onMarkContacted,
               enabled = !isActionLoading,
-              modifier = Modifier
-                .weight(1f)
-                .height(44.dp)
-                .testTag("enquiry_mark_contacted_${enquiry.id}"),
+              modifier = Modifier.weight(1f).height(44.dp).testTag("enquiry_mark_contacted_${enquiry.id}"),
               shape = RoundedCornerShape(8.dp),
               border = BorderStroke(1.dp, SkyBluePrimary)
             ) {
               Text("Mark Contacted", color = SkyBluePrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
             }
           }
-
           Button(
             onClick = onCloseEnquiry,
             enabled = !isActionLoading,
-            modifier = Modifier
-              .weight(1f)
-              .height(44.dp)
-              .testTag("enquiry_close_${enquiry.id}"),
+            modifier = Modifier.weight(1f).height(44.dp).testTag("enquiry_close_${enquiry.id}"),
             shape = RoundedCornerShape(8.dp),
             colors = ButtonDefaults.buttonColors(containerColor = SkyBluePrimary)
           ) {

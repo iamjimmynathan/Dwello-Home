@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,8 +21,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -44,29 +45,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.R
 import com.example.data.AppLanguage
 import com.example.data.AuthFormValidator
 import com.example.data.DwelloStrings
 import com.example.data.LoginValidationResult
 import com.example.ui.components.AuthTopBar
-import com.example.ui.components.NigerianPhoneInputField
+import com.example.ui.components.HomepadiLogoMark
 import com.example.ui.theme.DeepNavyText
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.MainBackgroundWhite
 import com.example.ui.theme.NavyTextSecondary
 import com.example.ui.theme.SkyBluePrimary
 import com.example.ui.theme.SoftBlueBorder
+import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.VeryLightBlueBackground
 
 @Composable
@@ -74,17 +73,19 @@ fun LoginScreen(
   currentLanguage: AppLanguage,
   isLoading: Boolean,
   serverError: String?,
+  successMessage: String? = null,
   onLanguageToggle: () -> Unit,
   onForgotPasswordClick: () -> Unit,
   onRegisterClick: () -> Unit,
-  onLoginSubmit: (normalizedPhone: String, passwordChars: CharArray) -> Unit,
+  onOpenLegal: (String) -> Unit = {},
+  onLoginSubmit: (resolvedIdentifier: String, passwordChars: CharArray) -> Unit,
   onClearError: () -> Unit,
   onBack: () -> Unit,
   modifier: Modifier = Modifier
 ) {
   BackHandler(onBack = onBack)
 
-  var phoneInput by remember { mutableStateOf("") }
+  var identifierInput by remember { mutableStateOf("") }
   var password by remember { mutableStateOf("") }
   var passwordVisible by remember { mutableStateOf(false) }
   var validationResult by remember { mutableStateOf<LoginValidationResult?>(null) }
@@ -110,27 +111,20 @@ fun LoginScreen(
         .padding(horizontal = 20.dp, vertical = 18.dp),
       horizontalAlignment = Alignment.CenterHorizontally
     ) {
-      // Compact Dwello Logo
       Surface(
         modifier = Modifier
-          .size(74.dp)
+          .size(76.dp)
           .testTag("login_logo"),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         color = VeryLightBlueBackground,
         border = BorderStroke(1.5.dp, SoftBlueBorder)
       ) {
         Box(contentAlignment = Alignment.Center) {
-          Image(
-            painter = painterResource(id = R.drawable.ic_dwello_logo),
-            contentDescription = "DWELLO HOMES Logo",
-            modifier = Modifier
-              .size(58.dp)
-              .clip(RoundedCornerShape(14.dp))
-          )
+          HomepadiLogoMark(size = 56.dp)
         }
       }
 
-      Spacer(modifier = Modifier.height(16.dp))
+      Spacer(modifier = Modifier.height(14.dp))
 
       Text(
         text = DwelloStrings.loginTitle(currentLanguage),
@@ -144,26 +138,109 @@ fun LoginScreen(
       Spacer(modifier = Modifier.height(6.dp))
 
       Text(
-        text = DwelloStrings.loginSubtitle(currentLanguage),
+        text = if (currentLanguage == AppLanguage.ENGLISH) {
+          "Sign in with your email address or Nigerian phone number."
+        } else {
+          "Enter with your email address or Nigeria phone number."
+        },
         style = MaterialTheme.typography.bodyMedium.copy(
           color = NavyTextSecondary
         )
       )
 
-      Spacer(modifier = Modifier.height(24.dp))
+      if (!successMessage.isNullOrBlank()) {
+        Spacer(modifier = Modifier.height(14.dp))
+        Surface(
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("login_success_banner"),
+          color = Color(0xFFECFDF5),
+          shape = RoundedCornerShape(12.dp),
+          border = BorderStroke(1.dp, Color(0xFFA7F3D0))
+        ) {
+          Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Icon(
+              imageVector = Icons.Default.CheckCircle,
+              contentDescription = null,
+              tint = SuccessGreen,
+              modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              text = successMessage,
+              style = MaterialTheme.typography.bodySmall.copy(
+                color = Color(0xFF065F46),
+                fontWeight = FontWeight.SemiBold
+              )
+            )
+          }
+        }
+      }
 
-      // Nigerian Phone Number (no email required)
-      NigerianPhoneInputField(
-        phoneInput = phoneInput,
-        onPhoneChange = {
-          phoneInput = it
-          if (serverError != null) onClearError()
-        },
-        currentLanguage = currentLanguage,
-        errorText = validationResult?.phoneError,
-        fieldTestTag = "login_phone_input",
-        errorTestTag = "login_phone_error"
-      )
+      Spacer(modifier = Modifier.height(22.dp))
+
+      // Email or Phone Identifier
+      Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+          text = if (currentLanguage == AppLanguage.ENGLISH) {
+            "Email Address or Phone Number"
+          } else {
+            "Email Address or Phone Number"
+          },
+          style = MaterialTheme.typography.labelLarge.copy(
+            fontWeight = FontWeight.Bold,
+            color = DeepNavyText
+          )
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        OutlinedTextField(
+          value = identifierInput,
+          onValueChange = {
+            identifierInput = it
+            if (serverError != null) onClearError()
+          },
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("login_phone_input"),
+          placeholder = {
+            Text(
+              text = "e.g. name@example.com or 0803 123 4567",
+              color = NavyTextSecondary.copy(alpha = 0.65f)
+            )
+          },
+          leadingIcon = {
+            Icon(imageVector = Icons.Default.Person, contentDescription = null, tint = SkyBluePrimary)
+          },
+          isError = (validationResult?.identifierError ?: validationResult?.phoneError) != null,
+          singleLine = true,
+          enabled = !isLoading,
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+          shape = RoundedCornerShape(12.dp),
+          colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = Color.White,
+            unfocusedContainerColor = Color.White,
+            focusedBorderColor = SkyBluePrimary,
+            unfocusedBorderColor = SoftBlueBorder,
+            errorBorderColor = ErrorRed,
+            focusedTextColor = DeepNavyText,
+            unfocusedTextColor = DeepNavyText
+          )
+        )
+        (validationResult?.identifierError ?: validationResult?.phoneError)?.let { err ->
+          Spacer(modifier = Modifier.height(4.dp))
+          Text(
+            text = err,
+            style = MaterialTheme.typography.bodySmall.copy(
+              color = ErrorRed,
+              fontWeight = FontWeight.Medium
+            ),
+            modifier = Modifier.testTag("login_phone_error")
+          )
+        }
+      }
 
       Spacer(modifier = Modifier.height(16.dp))
 
@@ -238,7 +315,6 @@ fun LoginScreen(
         }
       }
 
-      // Forgot Password Link
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.End
@@ -294,18 +370,17 @@ fun LoginScreen(
 
       Spacer(modifier = Modifier.height(16.dp))
 
-      // Login Button
       Button(
         onClick = {
           val result = AuthFormValidator.validateLogin(
-            phoneNumber = phoneInput,
+            identifierInput = identifierInput,
             password = password,
             language = currentLanguage
           )
           validationResult = result
-          if (result.isValid && result.normalizedPhone != null) {
+          if (result.isValid && result.resolvedIdentifier != null) {
             val passwordChars = password.toCharArray()
-            onLoginSubmit(result.normalizedPhone, passwordChars)
+            onLoginSubmit(result.resolvedIdentifier, passwordChars)
           }
         },
         enabled = !isLoading,
@@ -342,7 +417,6 @@ fun LoginScreen(
 
       Spacer(modifier = Modifier.height(14.dp))
 
-      // Don't have an account? Register
       TextButton(
         onClick = onRegisterClick,
         enabled = !isLoading,
@@ -357,6 +431,25 @@ fun LoginScreen(
             fontWeight = FontWeight.Bold
           )
         )
+      }
+
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        TextButton(
+          onClick = { onOpenLegal("terms") },
+          modifier = Modifier.heightIn(min = 48.dp)
+        ) {
+          Text("Terms", color = NavyTextSecondary, style = MaterialTheme.typography.labelMedium)
+        }
+        Text("•", color = NavyTextSecondary)
+        TextButton(
+          onClick = { onOpenLegal("privacy") },
+          modifier = Modifier.heightIn(min = 48.dp)
+        ) {
+          Text("Privacy", color = NavyTextSecondary, style = MaterialTheme.typography.labelMedium)
+        }
       }
     }
   }

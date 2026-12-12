@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_dwello_logo"
+        android:drawable="@drawable/ic_homepadi_launcher"
         android:gravity="center" />
 </layer-list>

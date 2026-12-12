@@ -3,13 +3,13 @@ package com.example.data
 import com.example.DwelloNavScreen
 
 /**
- * Public account roles in Dwello Homes.
- * Strictly limited to TENANT and LANDLORD.
- * No Agent, Broker, or public Administrator roles are permitted.
+ * Server-validated account roles in HOMEPADI.
+ * Registration allows public selection of TENANT or LANDLORD only; ADMIN is granted strictly by server accounts.
  */
 enum class AuthAccountRole {
   TENANT,
-  LANDLORD
+  LANDLORD,
+  ADMIN
 }
 
 /**
@@ -24,20 +24,11 @@ data class AuthUserPreview(
 
 /**
  * Normalized Nigerian phone number helper.
- * Consistently normalizes valid Nigerian mobile numbers to +234XXXXXXXXXX format
- * for future backend authentication, duplicate phone checking, and OTP delivery.
+ * Consistently normalizes valid Nigerian mobile numbers to +234XXXXXXXXXX format.
  */
 object NigerianPhoneNormalizer {
-  // Valid Nigerian mobile subscriber part: 10 digits starting with 7, 8, or 9
   private val SUBSCRIBER_REGEX = Regex("^[789]\\d{9}$")
 
-  /**
-   * Normalizes a Nigerian phone input into E.164 (+234XXXXXXXXXX) or returns null if invalid.
-   * Accepts:
-   * - Local format with leading 0: e.g. "08031234567", "0803 123 4567", "081-234-56789"
-   * - 10-digit subscriber format (when +234 prefix is used): e.g. "8031234567"
-   * - International format: e.g. "+2348031234567", "2348031234567", "+23408031234567"
-   */
   fun normalizeToE164(rawInput: String): String? {
     val cleaned = rawInput.trim()
       .replace(" ", "")
@@ -86,24 +77,48 @@ data class RegistrationValidationResult(
 
 data class LoginValidationResult(
   val isValid: Boolean,
+  val identifierError: String? = null,
   val phoneError: String? = null,
   val passwordError: String? = null,
-  val normalizedPhone: String? = null
+  val resolvedIdentifier: String? = null,
+  val normalizedPhone: String? = null,
+  val isEmailLogin: Boolean = false
 )
 
 data class ForgotPasswordValidationResult(
   val isValid: Boolean,
+  val emailError: String? = null,
   val phoneError: String? = null,
+  val normalizedEmail: String? = null,
   val normalizedPhone: String? = null
 )
 
 /**
- * Stateless validation logic for Stage 4 Registration, Login, and Forgot Password.
- * Never persists passwords or creates fake authenticated sessions.
+ * Stateless validation logic for HOMEPADI Registration (with required email OTP), Login (Email or Phone),
+ * and Email Password Recovery.
  */
 object AuthFormValidator {
   const val MIN_PASSWORD_LENGTH = 8
   private val EMAIL_REGEX = Regex("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
+
+  fun isValidEmail(raw: String): Boolean {
+    val clean = raw.trim()
+    return clean.isNotEmpty() && EMAIL_REGEX.matches(clean)
+  }
+
+  fun validatePasswordStrength(password: String, language: AppLanguage = AppLanguage.ENGLISH): String? {
+    return when {
+      password.isEmpty() -> DwelloStrings.authErrorPasswordRequired(language)
+      password.length < MIN_PASSWORD_LENGTH -> DwelloStrings.authErrorPasswordLength(language)
+      !password.any { it.isLetter() } || !password.any { it.isDigit() } ->
+        if (language == AppLanguage.ENGLISH) {
+          "Password must include at least one letter and one number."
+        } else {
+          "Make your password get at least one letter and one number."
+        }
+      else -> null
+    }
+  }
 
   fun validateRegistration(
     fullName: String,
@@ -113,7 +128,8 @@ object AuthFormValidator {
     confirmPassword: String,
     acceptedTerms: Boolean,
     selectedRole: AuthAccountRole?,
-    language: AppLanguage = AppLanguage.ENGLISH
+    language: AppLanguage = AppLanguage.ENGLISH,
+    requireEmail: Boolean = true
   ): RegistrationValidationResult {
     val trimmedName = fullName.trim()
     val fullNameErr = when {
@@ -130,17 +146,19 @@ object AuthFormValidator {
     }
 
     val trimmedEmail = email.trim()
-    val emailErr = if (trimmedEmail.isNotEmpty() && !EMAIL_REGEX.matches(trimmedEmail)) {
-      DwelloStrings.authErrorEmailInvalid(language)
-    } else {
-      null
-    }
-
-    val passwordErr = when {
-      password.isEmpty() -> DwelloStrings.authErrorPasswordRequired(language)
-      password.length < MIN_PASSWORD_LENGTH -> DwelloStrings.authErrorPasswordLength(language)
+    val emailErr = when {
+      requireEmail && trimmedEmail.isEmpty() ->
+        if (language == AppLanguage.ENGLISH) {
+          "Email address is required for verification code."
+        } else {
+          "Email address dey needed for verification code."
+        }
+      trimmedEmail.isNotEmpty() && !EMAIL_REGEX.matches(trimmedEmail) ->
+        DwelloStrings.authErrorEmailInvalid(language)
       else -> null
     }
+
+    val passwordErr = validatePasswordStrength(password, language)
 
     val confirmErr = when {
       confirmPassword.isEmpty() -> DwelloStrings.authErrorConfirmPasswordRequired(language)
@@ -154,7 +172,7 @@ object AuthFormValidator {
       null
     }
 
-    val roleErr = if (selectedRole == null) {
+    val roleErr = if (selectedRole == null || selectedRole == AuthAccountRole.ADMIN) {
       DwelloStrings.authErrorRoleRequired(language)
     } else {
       null
@@ -181,15 +199,27 @@ object AuthFormValidator {
     )
   }
 
+  /**
+   * Accepts either a valid email address OR a valid Nigerian phone number (replicating web login).
+   */
   fun validateLogin(
-    phoneNumber: String,
+    identifierInput: String,
     password: String,
     language: AppLanguage = AppLanguage.ENGLISH
   ): LoginValidationResult {
-    val normalized = NigerianPhoneNormalizer.normalizeToE164(phoneNumber)
-    val phoneErr = when {
-      phoneNumber.trim().isEmpty() -> DwelloStrings.authErrorPhoneRequired(language)
-      normalized == null -> DwelloStrings.authErrorPhoneInvalid(language)
+    val raw = identifierInput.trim()
+    val isEmailAttempt = raw.contains("@")
+    val normalizedPhone = if (!isEmailAttempt) NigerianPhoneNormalizer.normalizeToE164(raw) else null
+    val emailValid = isEmailAttempt && EMAIL_REGEX.matches(raw)
+
+    val idErr = when {
+      raw.isEmpty() -> if (language == AppLanguage.ENGLISH) {
+        "Enter your email address or Nigerian phone number."
+      } else {
+        "Put your email address or Nigeria phone number."
+      }
+      isEmailAttempt && !emailValid -> "Enter a valid email address."
+      !isEmailAttempt && normalizedPhone == null -> DwelloStrings.authErrorPhoneInvalid(language)
       else -> null
     }
 
@@ -199,11 +229,41 @@ object AuthFormValidator {
       else -> null
     }
 
+    val resolved = when {
+      emailValid -> raw.lowercase()
+      normalizedPhone != null -> normalizedPhone
+      else -> null
+    }
+
     return LoginValidationResult(
-      isValid = phoneErr == null && passwordErr == null,
-      phoneError = phoneErr,
+      isValid = idErr == null && passwordErr == null,
+      identifierError = idErr,
+      phoneError = idErr,
       passwordError = passwordErr,
-      normalizedPhone = normalized
+      resolvedIdentifier = resolved,
+      normalizedPhone = normalizedPhone,
+      isEmailLogin = emailValid
+    )
+  }
+
+  fun validateForgotPasswordEmail(
+    emailInput: String,
+    language: AppLanguage = AppLanguage.ENGLISH
+  ): ForgotPasswordValidationResult {
+    val clean = emailInput.trim().lowercase()
+    val emailErr = when {
+      clean.isEmpty() -> if (language == AppLanguage.ENGLISH) {
+        "Enter the email address registered on your HOMEPADI account."
+      } else {
+        "Put the email address wey you take register."
+      }
+      !EMAIL_REGEX.matches(clean) -> "Enter a valid email address."
+      else -> null
+    }
+    return ForgotPasswordValidationResult(
+      isValid = emailErr == null,
+      emailError = emailErr,
+      normalizedEmail = if (emailErr == null) clean else null
     )
   }
 
@@ -211,9 +271,13 @@ object AuthFormValidator {
     phoneNumber: String,
     language: AppLanguage = AppLanguage.ENGLISH
   ): ForgotPasswordValidationResult {
+    val clean = phoneNumber.trim()
+    if (clean.contains("@")) {
+      return validateForgotPasswordEmail(clean, language)
+    }
     val normalized = NigerianPhoneNormalizer.normalizeToE164(phoneNumber)
     val phoneErr = when {
-      phoneNumber.trim().isEmpty() -> DwelloStrings.authErrorPhoneRequired(language)
+      clean.isEmpty() -> DwelloStrings.authErrorPhoneRequired(language)
       normalized == null -> DwelloStrings.authErrorPhoneInvalid(language)
       else -> null
     }
@@ -224,17 +288,26 @@ object AuthFormValidator {
       normalizedPhone = normalized
     )
   }
+
+  fun validateOtpCode(rawCode: String): String? {
+    val trimmed = rawCode.trim()
+    return when {
+      trimmed.isEmpty() -> "Enter the 6-digit verification code sent to your email."
+      trimmed.length != 6 || !trimmed.all { it.isDigit() } -> "Verification code must be 6 digits."
+      else -> null
+    }
+  }
 }
 
 /**
- * Role-based navigation guard and login-first access router.
- * - Unauthenticated users (role == null) may ONLY access Auth screens (WELCOME, ACCOUNT_TYPE_SELECTION, REGISTRATION, LOGIN, FORGOT_PASSWORD).
- * - Unauthenticated users cannot access HOME, LANDLORD_HOME, FIND_HOUSES, POST_HOUSE, MESSAGES, PROFILE, or LANDLORD_DASHBOARD.
- * - TENANT bottom nav (4 items): HOME, FIND_HOUSES, MESSAGES, PROFILE.
- *   Tenants cannot access LANDLORD_HOME, POST_HOUSE, or LANDLORD_DASHBOARD.
- * - LANDLORD bottom nav (5 items): LANDLORD_HOME, POST_HOUSE, LANDLORD_DASHBOARD (My Properties), MESSAGES, PROFILE.
- *   Landlords cannot access tenant HOME or FIND_HOUSES.
- * - Admin approval/rejection actions are never exposed to Tenant or Landlord accounts.
+ * Full-parity HOMEPADI mobile navigation & role guard:
+ * - Guest (role == null): Can browse public Discover (`HOME`, `FIND_HOUSES`) and Legal/Support + Auth flows.
+ *   Auth-gated tabs (`FAVOURITES`, `MESSAGES`, `PAY_RENT`, `PAYMENT_HISTORY`, `RENT_PAYMENTS`) prompt Sign In.
+ * - Tenant: Discover (`HOME`), Find Houses (`FIND_HOUSES`), Favourites (`FAVOURITES`), Enquiries (`MESSAGES`),
+ *   Profile (`PROFILE`), plus secondary `PAY_RENT`, `PAYMENT_HISTORY`, `RENT_PAYMENTS`, `LEGAL`.
+ * - Landlord: Dashboard (`LANDLORD_HOME`), Post House (`POST_HOUSE`), My Properties (`LANDLORD_DASHBOARD`),
+ *   Enquiries (`MESSAGES`), Profile (`PROFILE`), plus secondary `LANDLORD_EARNINGS`, `LEGAL`.
+ * - Admin (server-verified `role == "admin"`): Full `ADMIN_PORTAL`, `PROFILE`, `LEGAL`.
  */
 object RoleNavigationRouter {
   fun isAuthScreen(screen: DwelloNavScreen): Boolean {
@@ -243,30 +316,40 @@ object RoleNavigationRouter {
       DwelloNavScreen.ACCOUNT_TYPE_SELECTION,
       DwelloNavScreen.REGISTRATION,
       DwelloNavScreen.LOGIN,
+      DwelloNavScreen.EMAIL_OTP_VERIFICATION,
       DwelloNavScreen.FORGOT_PASSWORD -> true
-
-      DwelloNavScreen.HOME,
-      DwelloNavScreen.LANDLORD_HOME,
-      DwelloNavScreen.FIND_HOUSES,
-      DwelloNavScreen.POST_HOUSE,
-      DwelloNavScreen.MESSAGES,
-      DwelloNavScreen.PROFILE,
-      DwelloNavScreen.LANDLORD_DASHBOARD -> false
+      else -> false
     }
+  }
+
+  fun isPublicGuestScreen(screen: DwelloNavScreen): Boolean {
+    return isAuthScreen(screen) ||
+      screen == DwelloNavScreen.HOME ||
+      screen == DwelloNavScreen.FIND_HOUSES ||
+      screen == DwelloNavScreen.LEGAL
   }
 
   fun postLoginDestination(role: AuthAccountRole): DwelloNavScreen {
     return when (role) {
       AuthAccountRole.TENANT -> DwelloNavScreen.HOME
       AuthAccountRole.LANDLORD -> DwelloNavScreen.LANDLORD_HOME
+      AuthAccountRole.ADMIN -> DwelloNavScreen.ADMIN_PORTAL
     }
   }
 
   fun bottomNavScreensForRole(role: AuthAccountRole?): List<DwelloNavScreen> {
     return when (role) {
+      null -> listOf(
+        DwelloNavScreen.HOME,
+        DwelloNavScreen.FIND_HOUSES,
+        DwelloNavScreen.FAVOURITES,
+        DwelloNavScreen.MESSAGES,
+        DwelloNavScreen.PROFILE
+      )
       AuthAccountRole.TENANT -> listOf(
         DwelloNavScreen.HOME,
         DwelloNavScreen.FIND_HOUSES,
+        DwelloNavScreen.FAVOURITES,
         DwelloNavScreen.MESSAGES,
         DwelloNavScreen.PROFILE
       )
@@ -277,42 +360,70 @@ object RoleNavigationRouter {
         DwelloNavScreen.MESSAGES,
         DwelloNavScreen.PROFILE
       )
-      null -> emptyList()
+      AuthAccountRole.ADMIN -> listOf(
+        DwelloNavScreen.ADMIN_PORTAL,
+        DwelloNavScreen.PROFILE
+      )
     }
   }
 
   fun canAccessScreen(role: AuthAccountRole?, screen: DwelloNavScreen): Boolean {
-    if (isAuthScreen(screen)) return true
-    if (role == null) return false
+    if (isAuthScreen(screen) || screen == DwelloNavScreen.LEGAL) return true
+    if (role == null) {
+      return screen == DwelloNavScreen.HOME ||
+        screen == DwelloNavScreen.FIND_HOUSES ||
+        screen == DwelloNavScreen.PROFILE
+    }
 
     return when (screen) {
-      DwelloNavScreen.MESSAGES,
-      DwelloNavScreen.PROFILE -> true
+      DwelloNavScreen.PROFILE,
+      DwelloNavScreen.LEGAL -> true
+
+      DwelloNavScreen.MESSAGES ->
+        role == AuthAccountRole.TENANT || role == AuthAccountRole.LANDLORD
 
       DwelloNavScreen.HOME,
-      DwelloNavScreen.FIND_HOUSES -> role == AuthAccountRole.TENANT
+      DwelloNavScreen.FIND_HOUSES,
+      DwelloNavScreen.FAVOURITES,
+      DwelloNavScreen.PAY_RENT,
+      DwelloNavScreen.PAYMENT_HISTORY,
+      DwelloNavScreen.RENT_PAYMENTS ->
+        role == AuthAccountRole.TENANT
 
       DwelloNavScreen.LANDLORD_HOME,
       DwelloNavScreen.LANDLORD_DASHBOARD,
-      DwelloNavScreen.POST_HOUSE -> role == AuthAccountRole.LANDLORD
+      DwelloNavScreen.POST_HOUSE,
+      DwelloNavScreen.LANDLORD_EARNINGS ->
+        role == AuthAccountRole.LANDLORD
+
+      DwelloNavScreen.ADMIN_PORTAL ->
+        role == AuthAccountRole.ADMIN
 
       DwelloNavScreen.WELCOME,
       DwelloNavScreen.ACCOUNT_TYPE_SELECTION,
       DwelloNavScreen.REGISTRATION,
       DwelloNavScreen.LOGIN,
+      DwelloNavScreen.EMAIL_OTP_VERIFICATION,
       DwelloNavScreen.FORGOT_PASSWORD -> true
     }
   }
 
+  /**
+   * Public discovery (`GET /api/properties`) is available to guests and tenants.
+   */
   fun canBrowseApprovedProperties(role: AuthAccountRole?): Boolean {
-    return role == AuthAccountRole.TENANT
+    return role == null || role == AuthAccountRole.TENANT || role == AuthAccountRole.ADMIN
   }
 
   fun canAccessPropertyDetails(role: AuthAccountRole?): Boolean {
-    return role == AuthAccountRole.TENANT
+    return role == AuthAccountRole.TENANT || role == AuthAccountRole.ADMIN
   }
 
   fun canSubmitPropertyEnquiry(role: AuthAccountRole?): Boolean {
+    return role == AuthAccountRole.TENANT
+  }
+
+  fun canUseTenantPayments(role: AuthAccountRole?): Boolean {
     return role == AuthAccountRole.TENANT
   }
 
@@ -321,16 +432,15 @@ object RoleNavigationRouter {
   }
 
   fun canApproveOrRejectListings(role: AuthAccountRole?): Boolean {
-    // Approval/rejection is exclusively reserved for Dwello Homes administrators outside public mobile roles.
-    return false
+    return role == AuthAccountRole.ADMIN
   }
 
   fun redirectUnauthenticatedTarget(
     role: AuthAccountRole?,
     requestedScreen: DwelloNavScreen
   ): DwelloNavScreen {
-    if (role == null && !isAuthScreen(requestedScreen)) {
-      return DwelloNavScreen.WELCOME
+    if (role == null && !canAccessScreen(null, requestedScreen)) {
+      return DwelloNavScreen.LOGIN
     }
     return requestedScreen
   }

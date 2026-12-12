@@ -1,14 +1,15 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -26,24 +27,80 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.R
 import com.example.data.AppLanguage
 import com.example.data.DwelloStrings
 import com.example.ui.theme.SkyBlueDark
 import com.example.ui.theme.SkyBluePrimary
 import com.example.ui.theme.SoftBlueAccent
 
+/**
+ * Exact vector logo mark matching https://homepadi.com.ng/favicon.svg
+ * (#168BE8 rounded container + white house outline + #D5EAFE doorway arch).
+ */
+@Composable
+fun HomepadiLogoMark(
+  size: Dp = 40.dp,
+  modifier: Modifier = Modifier
+) {
+  Box(
+    modifier = modifier.size(size),
+    contentAlignment = Alignment.Center
+  ) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      val s = this.size.minDimension / 36f
+      drawRoundRect(
+        color = SkyBluePrimary,
+        cornerRadius = CornerRadius(9f * s, 9f * s)
+      )
+      val housePath = Path().apply {
+        moveTo(8.5f * s, 16.5f * s)
+        lineTo(18f * s, 8.5f * s)
+        lineTo(27.5f * s, 16.5f * s)
+        lineTo(27.5f * s, 26.5f * s)
+        quadraticTo(27.5f * s, 27.5f * s, 26.5f * s, 27.5f * s)
+        lineTo(9.5f * s, 27.5f * s)
+        quadraticTo(8.5f * s, 27.5f * s, 8.5f * s, 26.5f * s)
+        close()
+      }
+      drawPath(
+        path = housePath,
+        color = Color.White,
+        style = Stroke(width = 2.4f * s, join = StrokeJoin.Round)
+      )
+      val doorPath = Path().apply {
+        moveTo(15f * s, 27.5f * s)
+        lineTo(15f * s, 20.5f * s)
+        quadraticTo(15f * s, 19.5f * s, 16f * s, 19.5f * s)
+        lineTo(20f * s, 19.5f * s)
+        quadraticTo(21f * s, 19.5f * s, 21f * s, 20.5f * s)
+        lineTo(21f * s, 27.5f * s)
+      }
+      drawPath(
+        path = doorPath,
+        color = SoftBlueAccent,
+        style = Stroke(width = 2.4f * s, cap = StrokeCap.Round, join = StrokeJoin.Round)
+      )
+    }
+  }
+}
+
 @Composable
 fun DwelloHeader(
   currentLanguage: AppLanguage,
   onLanguageToggle: () -> Unit,
   selectedArea: String? = null,
+  subtitleOverride: String? = null,
   onLocationClick: (() -> Unit)? = null,
   modifier: Modifier = Modifier
 ) {
@@ -62,50 +119,42 @@ fun DwelloHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
       ) {
-        // Simple House Logo + App Title
         Row(
           verticalAlignment = Alignment.CenterVertically,
           modifier = Modifier.testTag("app_brand_logo_row")
         ) {
           Box(
             modifier = Modifier
-              .size(42.dp)
-              .clip(RoundedCornerShape(12.dp))
-              .background(Color.White)
-              .border(1.dp, SoftBlueAccent, RoundedCornerShape(12.dp)),
+              .size(40.dp)
+              .clip(RoundedCornerShape(10.dp))
+              .background(Color.White.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center
           ) {
-            Image(
-              painter = painterResource(id = R.drawable.ic_dwello_logo),
-              contentDescription = "DWELLO HOMES Logo",
-              modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(10.dp))
-            )
+            HomepadiLogoMark(size = 38.dp)
           }
 
           Spacer(modifier = Modifier.width(10.dp))
 
           Column {
             Text(
-              text = "DWELLO HOMES",
+              text = "HOMEPADI",
               style = MaterialTheme.typography.titleLarge.copy(
                 fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 0.5.sp,
+                letterSpacing = 0.6.sp,
                 color = Color.White
               )
             )
             Text(
-              text = "Benin City Property Rental",
+              text = subtitleOverride ?: "BENIN CITY RENTALS",
               style = MaterialTheme.typography.labelSmall.copy(
-                color = Color.White.copy(alpha = 0.88f),
-                fontWeight = FontWeight.Normal
+                color = SoftBlueAccent,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.7.sp
               )
             )
           }
         }
 
-        // Language Switch: English / Pidgin Toggle
         Surface(
           modifier = Modifier
             .clip(RoundedCornerShape(20.dp))
@@ -113,7 +162,7 @@ fun DwelloHeader(
             .testTag("language_toggle_button"),
           color = SkyBlueDark,
           shape = RoundedCornerShape(20.dp),
-          border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.4f))
+          border = BorderStroke(1.dp, Color.White.copy(alpha = 0.4f))
         ) {
           Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -137,7 +186,6 @@ fun DwelloHeader(
         }
       }
 
-      // Location bar: Benin City, Edo State
       Spacer(modifier = Modifier.height(10.dp))
       Surface(
         modifier = Modifier

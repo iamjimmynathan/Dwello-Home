@@ -30,6 +30,15 @@ data class PreparedUploadImage(
 
 interface PropertyImageDataSource {
   suspend fun readImageForUpload(photo: SelectedPhotoItem, index: Int): Result<PreparedUploadImage>
+
+  suspend fun readReceiptForUpload(
+    uriString: String,
+    mimeTypeHint: String?,
+    fileNameHint: String?
+  ): Result<PreparedUploadImage> = readImageForUpload(
+    SelectedPhotoItem(uriString = uriString, mimeType = mimeTypeHint, fileName = fileNameHint),
+    0
+  )
 }
 
 /**
@@ -53,12 +62,44 @@ class InMemoryPropertyImageDataSource(
 
 /**
  * Reads selected Android Photo Picker (content://) or local file URIs via ContentResolver,
- * normalizes large camera images or HEIC photos to JPEG when decodable, and preserves valid raw image bytes.
+ * normalizes large camera images or HEIC photos to JPEG when decodable, and preserves valid raw image/PDF bytes.
  */
 class AndroidContentResolverImageDataSource(
   context: Context
 ) : PropertyImageDataSource {
   private val appContext = context.applicationContext
+
+  override suspend fun readReceiptForUpload(
+    uriString: String,
+    mimeTypeHint: String?,
+    fileNameHint: String?
+  ): Result<PreparedUploadImage> {
+    return runCatching {
+      val uri = Uri.parse(uriString)
+      val rawBytes = readUriBytes(uri)
+        ?: error("Unable to read selected receipt file. Please choose the file again.")
+      if (rawBytes.isEmpty()) error("Selected receipt file is empty.")
+      if (rawBytes.size > 10 * 1024 * 1024) {
+        error("Receipt file exceeds the 10 MB upload limit.")
+      }
+      val resolverMime = runCatching { appContext.contentResolver.getType(uri) }.getOrNull()
+      val baseName = resolveFileName(uri, fileNameHint, 0)
+      val rawMime = (resolverMime ?: mimeTypeHint)?.trim()?.lowercase(Locale.ROOT)
+      val isPdf = rawMime == "application/pdf" || baseName.lowercase(Locale.ROOT).endsWith(".pdf")
+      if (isPdf) {
+        val pdfName = if (baseName.lowercase(Locale.ROOT).endsWith(".pdf")) baseName else "$baseName.pdf"
+        return@runCatching PreparedUploadImage(
+          fileName = pdfName,
+          mimeType = "application/pdf",
+          bytes = rawBytes
+        )
+      }
+      readImageForUpload(
+        SelectedPhotoItem(uriString = uriString, mimeType = mimeTypeHint, fileName = fileNameHint),
+        0
+      ).getOrThrow()
+    }
+  }
 
   override suspend fun readImageForUpload(photo: SelectedPhotoItem, index: Int): Result<PreparedUploadImage> {
     return runCatching {
@@ -72,7 +113,9 @@ class AndroidContentResolverImageDataSource(
       val detectedMime = resolveMimeType(uri, photo.mimeType)
       val baseName = resolveFileName(uri, photo.fileName, index)
 
-      val shouldNormalizeToJpeg = detectedMime in setOf("image/heic", "image/heif") ||
+      val webSupportedMimes = setOf("image/jpeg", "image/png", "image/webp")
+      val shouldNormalizeToJpeg = detectedMime == null ||
+        detectedMime !in webSupportedMimes ||
         rawBytes.size > MAX_RAW_PASSTHROUGH_BYTES
 
       if (shouldNormalizeToJpeg) {
@@ -87,7 +130,9 @@ class AndroidContentResolverImageDataSource(
         }
       }
 
-      val finalMime = detectedMime ?: guessMimeFromFileName(baseName) ?: "image/jpeg"
+      val finalMime = detectedMime?.takeIf { it in webSupportedMimes }
+        ?: guessMimeFromFileName(baseName)?.takeIf { it in webSupportedMimes }
+        ?: "image/jpeg"
       val finalName = ensureExtension(baseName, finalMime)
       PreparedUploadImage(
         fileName = finalName,

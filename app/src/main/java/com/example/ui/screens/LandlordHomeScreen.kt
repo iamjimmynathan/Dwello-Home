@@ -22,10 +22,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AddHome
 import androidx.compose.material.icons.filled.Apartment
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MailOutline
 import androidx.compose.material.icons.filled.Refresh
@@ -82,6 +83,7 @@ fun LandlordHomeScreen(
   onNavigateToPostHouse: () -> Unit,
   onNavigateToMyProperties: () -> Unit,
   onNavigateToEnquiries: () -> Unit,
+  onNavigateToEarnings: () -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   val context = LocalContext.current
@@ -373,10 +375,24 @@ fun LandlordHomeScreen(
           testTag = "landlord_home_enquiries_button"
         )
 
+        Spacer(modifier = Modifier.height(12.dp))
+
+        LandlordActionCard(
+          icon = Icons.Default.AccountBalanceWallet,
+          title = if (currentLanguage == AppLanguage.ENGLISH) "Rent & Earnings" else "Rent & Payouts",
+          subtitle = if (currentLanguage == AppLanguage.ENGLISH) {
+            "Track rent collections, payout bank account, and official settlement receipts."
+          } else {
+            "Check rent money, verify your bank account, and see payout receipts."
+          },
+          onClick = onNavigateToEarnings,
+          testTag = "landlord_home_earnings_button"
+        )
+
         Spacer(modifier = Modifier.height(20.dp))
       }
 
-      // Dwello Homes Support & Approval Rules
+      // HOMEPADI Support & Approval Rules
       item {
         Card(
           modifier = Modifier.fillMaxWidth(),
@@ -433,7 +449,7 @@ fun LandlordHomeScreen(
                   .height(48.dp)
                   .testTag("landlord_whatsapp_support_button")
               ) {
-                Icon(Icons.Default.Chat, contentDescription = null, tint = SkyBluePrimary, modifier = Modifier.size(16.dp))
+                Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, tint = SkyBluePrimary, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(DwelloStrings.chatWhatsapp(currentLanguage), color = SkyBluePrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
               }

@@ -3,17 +3,30 @@ package com.example.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.data.AdminDashboardOverview
+import com.example.data.AdminLogRecord
+import com.example.data.AdminRentCollectionData
+import com.example.data.AdminUserRecord
 import com.example.data.AuthAccountRole
 import com.example.data.AuthenticatedUser
 import com.example.data.DwelloApiResult
 import com.example.data.DwelloRepository
 import com.example.data.EnquiryItem
 import com.example.data.EnquiryStatus
+import com.example.data.LandlordBankOption
+import com.example.data.LandlordEarningsDashboard
+import com.example.data.LoginOutcome
+import com.example.data.OfficialRentReceipt
+import com.example.data.PaymentReceiptDownload
+import com.example.data.PaymentRecord
 import com.example.data.PropertyItem
 import com.example.data.PropertyPhotoRecord
 import com.example.data.PropertySubmissionResult
+import com.example.data.RegistrationOutcome
 import com.example.data.RentalPeriod
+import com.example.data.RoleNavigationRouter
 import com.example.data.SelectedPhotoItem
+import com.example.data.TenantRentPaymentsDashboard
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,14 +47,52 @@ sealed class AsyncResourceState<out T> {
   data class Error(val message: String) : AsyncResourceState<Nothing>()
 }
 
+data class AdminPortalState(
+  val overviewState: AsyncResourceState<AdminDashboardOverview> = AsyncResourceState.Idle,
+  val propertiesState: AsyncResourceState<List<PropertyItem>> = AsyncResourceState.Idle,
+  val paymentsState: AsyncResourceState<List<PaymentRecord>> = AsyncResourceState.Idle,
+  val rentCollectionState: AsyncResourceState<AdminRentCollectionData> = AsyncResourceState.Idle,
+  val usersState: AsyncResourceState<List<AdminUserRecord>> = AsyncResourceState.Idle,
+  val landlordsState: AsyncResourceState<List<AdminUserRecord>> = AsyncResourceState.Idle,
+  val tenantsState: AsyncResourceState<List<AdminUserRecord>> = AsyncResourceState.Idle,
+  val enquiriesState: AsyncResourceState<List<EnquiryItem>> = AsyncResourceState.Idle,
+  val logsState: AsyncResourceState<List<AdminLogRecord>> = AsyncResourceState.Idle,
+  val selectedPropertyDetail: AsyncResourceState<PropertyItem>? = null,
+  val actionLoading: Boolean = false,
+  val actionMessage: String? = null,
+  val actionError: String? = null
+)
+
 data class DwelloUiState(
   val sessionStatus: SessionStatus = SessionStatus.RESTORING,
   val currentUser: AuthenticatedUser? = null,
   val authLoading: Boolean = false,
   val authError: String? = null,
+  val authSuccessMessage: String? = null,
 
-  // Tenant Discovery & Details
+  // Email OTP Verification
+  val pendingOtpEmail: String? = null,
+  val otpLoading: Boolean = false,
+  val otpMessage: String? = null,
+  val otpError: String? = null,
+  val otpResendCooldownSeconds: Int = 0,
+
+  // Forgot Password (3-step Email OTP recovery)
+  val forgotPasswordStep: Int = 1,
+  val forgotPasswordEmail: String = "",
+  val forgotPasswordCode: String = "",
+  val forgotPasswordLoading: Boolean = false,
+  val forgotPasswordError: String? = null,
+  val forgotPasswordMessage: String? = null,
+
+  // Profile Editing
+  val profileUpdating: Boolean = false,
+  val profileUpdateMessage: String? = null,
+  val profileUpdateError: String? = null,
+
+  // Guest & Tenant Discovery & Details
   val approvedPropertiesState: AsyncResourceState<List<PropertyItem>> = AsyncResourceState.Idle,
+  val favouritesListState: AsyncResourceState<List<PropertyItem>> = AsyncResourceState.Idle,
   val favouriteIds: Set<String> = emptySet(),
   val favouriteActionIds: Set<String> = emptySet(),
   val favouriteError: String? = null,
@@ -53,6 +104,18 @@ data class DwelloUiState(
   val enquirySubmitError: String? = null,
   val enquirySubmittedSuccess: Boolean = false,
 
+  // Tenant Manual Payments & Automated Rent Virtual Account
+  val tenantPaymentsState: AsyncResourceState<List<PaymentRecord>> = AsyncResourceState.Idle,
+  val paymentSubmitting: Boolean = false,
+  val paymentSubmitError: String? = null,
+  val paymentSubmittedSuccess: PaymentRecord? = null,
+  val downloadedReceipt: PaymentReceiptDownload? = null,
+  val receiptLoading: Boolean = false,
+  val receiptError: String? = null,
+  val rentPaymentsState: AsyncResourceState<TenantRentPaymentsDashboard> = AsyncResourceState.Idle,
+  val virtualAccountProvisioning: Boolean = false,
+  val officialRentReceipt: OfficialRentReceipt? = null,
+
   // Landlord Dashboard & Management
   val landlordPropertiesState: AsyncResourceState<List<PropertyItem>> = AsyncResourceState.Idle,
   val landlordEnquiriesState: AsyncResourceState<List<EnquiryItem>> = AsyncResourceState.Idle,
@@ -60,6 +123,15 @@ data class DwelloUiState(
   val landlordActionLoading: Boolean = false,
   val landlordActionMessage: String? = null,
   val landlordActionError: String? = null,
+  val landlordEditSuccessCount: Int = 0,
+  val landlordEarningsState: AsyncResourceState<LandlordEarningsDashboard> = AsyncResourceState.Idle,
+  val landlordBanks: List<LandlordBankOption> = emptyList(),
+  val bankAccountSaving: Boolean = false,
+  val bankAccountMessage: String? = null,
+  val bankAccountError: String? = null,
+
+  // Image cache-busting token incremented on server sync / upload / delete
+  val imageRefreshVersion: Long = 0L,
 
   // Landlord Post a House
   val postPropertyLoading: Boolean = false,
@@ -69,14 +141,17 @@ data class DwelloUiState(
   val pendingUploadPropertyId: String? = null,
   val pendingUploadPhotos: List<SelectedPhotoItem> = emptyList(),
   val pendingUploadNextDisplayOrder: Int = 0,
-  val pendingUploadConfirmedImages: List<PropertyPhotoRecord> = emptyList()
+  val pendingUploadConfirmedImages: List<PropertyPhotoRecord> = emptyList(),
+
+  // Admin Workspace (server-authenticated admin role only)
+  val adminState: AdminPortalState = AdminPortalState()
 )
 
 class DwelloViewModel(
-  private val repository: DwelloRepository
+  internal val repository: DwelloRepository
 ) : ViewModel() {
 
-  private val _uiState = MutableStateFlow(
+  internal val _uiState = MutableStateFlow(
     DwelloUiState(
       sessionStatus = if (repository.hasStoredSession()) {
         SessionStatus.RESTORING
@@ -87,12 +162,13 @@ class DwelloViewModel(
   )
   val uiState: StateFlow<DwelloUiState> = _uiState.asStateFlow()
 
-  // Holds only server-confirmed PropertyPhotoRecord items returned from POST /api/properties/{id}/images
   private val confirmedServerImagesCache = mutableMapOf<String, List<PropertyPhotoRecord>>()
 
   init {
     if (repository.hasStoredSession()) {
       restoreSession()
+    } else {
+      loadApprovedProperties(silent = false)
     }
   }
 
@@ -104,6 +180,7 @@ class DwelloViewModel(
           currentUser = null
         )
       }
+      loadApprovedProperties(silent = true)
       return
     }
 
@@ -123,13 +200,54 @@ class DwelloViewModel(
               authError = if (result.isUnauthorized) null else result.message
             )
           }
+          loadApprovedProperties(silent = true)
         }
       }
     }
   }
 
   fun clearAuthError() {
-    _uiState.update { it.copy(authError = null) }
+    _uiState.update { it.copy(authError = null, authSuccessMessage = null, otpError = null) }
+  }
+
+  fun registerWithOtp(
+    fullName: String,
+    normalizedPhone: String,
+    email: String,
+    passwordChars: CharArray,
+    role: AuthAccountRole
+  ) {
+    if (_uiState.value.authLoading) {
+      passwordChars.fill('\u0000')
+      return
+    }
+    _uiState.update {
+      it.copy(
+        authLoading = true,
+        authError = null,
+        authSuccessMessage = null,
+        otpError = null,
+        otpMessage = null
+      )
+    }
+    viewModelScope.launch {
+      when (val outcome = repository.registerWithOtp(fullName, normalizedPhone, email, passwordChars, role)) {
+        is RegistrationOutcome.Authenticated -> onAuthenticatedSuccess(outcome.user)
+        is RegistrationOutcome.RequiresOtpVerification -> {
+          _uiState.update {
+            it.copy(
+              authLoading = false,
+              pendingOtpEmail = outcome.email,
+              otpMessage = outcome.message,
+              otpError = null
+            )
+          }
+        }
+        is RegistrationOutcome.Error -> {
+          _uiState.update { it.copy(authLoading = false, authError = outcome.message) }
+        }
+      }
+    }
   }
 
   fun registerAndLogin(
@@ -146,35 +264,183 @@ class DwelloViewModel(
     _uiState.update { it.copy(authLoading = true, authError = null) }
     viewModelScope.launch {
       when (val result = repository.registerAndLogin(fullName, normalizedPhone, email, passwordChars, role)) {
-        is DwelloApiResult.Success -> {
-          onAuthenticatedSuccess(result.data)
-        }
-        is DwelloApiResult.Error -> {
-          _uiState.update { it.copy(authLoading = false, authError = result.message) }
-        }
+        is DwelloApiResult.Success -> onAuthenticatedSuccess(result.data)
+        is DwelloApiResult.Error -> _uiState.update { it.copy(authLoading = false, authError = result.message) }
       }
     }
   }
 
   fun login(
-    normalizedPhone: String,
+    identifier: String,
     passwordChars: CharArray
   ) {
     if (_uiState.value.authLoading) {
       passwordChars.fill('\u0000')
       return
     }
-    _uiState.update { it.copy(authLoading = true, authError = null) }
+    _uiState.update { it.copy(authLoading = true, authError = null, otpError = null, otpMessage = null) }
     viewModelScope.launch {
-      when (val result = repository.login(normalizedPhone, passwordChars)) {
-        is DwelloApiResult.Success -> {
-          onAuthenticatedSuccess(result.data)
+      when (val outcome = repository.loginWithOutcome(identifier, passwordChars)) {
+        is LoginOutcome.Authenticated -> onAuthenticatedSuccess(outcome.user)
+        is LoginOutcome.RequiresEmailVerification -> {
+          _uiState.update {
+            it.copy(
+              authLoading = false,
+              pendingOtpEmail = outcome.email,
+              otpMessage = outcome.message,
+              otpError = null
+            )
+          }
         }
-        is DwelloApiResult.Error -> {
-          _uiState.update { it.copy(authLoading = false, authError = result.message) }
+        is LoginOutcome.Error -> {
+          _uiState.update { it.copy(authLoading = false, authError = outcome.message) }
         }
       }
     }
+  }
+
+  fun verifyEmailOtp(email: String, code: String) {
+    if (_uiState.value.otpLoading) return
+    _uiState.update { it.copy(otpLoading = true, otpError = null, otpMessage = null) }
+    viewModelScope.launch {
+      val res = repository.verifyEmailOtp(email, code)
+      if (res.success && res.authenticatedUser != null) {
+        onAuthenticatedSuccess(res.authenticatedUser)
+      } else if (res.success) {
+        _uiState.update {
+          it.copy(
+            otpLoading = false,
+            pendingOtpEmail = null,
+            authSuccessMessage = res.message
+          )
+        }
+      } else {
+        _uiState.update { it.copy(otpLoading = false, otpError = res.message) }
+      }
+    }
+  }
+
+  fun resendEmailOtp(email: String) {
+    if (_uiState.value.otpLoading) return
+    _uiState.update { it.copy(otpLoading = true, otpError = null, otpMessage = null) }
+    viewModelScope.launch {
+      val res = repository.resendEmailOtp(email)
+      _uiState.update {
+        it.copy(
+          otpLoading = false,
+          otpMessage = if (res.success) res.message else null,
+          otpError = if (!res.success) res.message else null,
+          otpResendCooldownSeconds = res.cooldownSeconds ?: if (res.success) 60 else 0
+        )
+      }
+    }
+  }
+
+  fun clearPendingOtp() {
+    _uiState.update { it.copy(pendingOtpEmail = null, otpError = null, otpMessage = null) }
+  }
+
+  fun startForgotPassword(email: String) {
+    if (_uiState.value.forgotPasswordLoading) return
+    val cleanEmail = email.trim().lowercase()
+    _uiState.update {
+      it.copy(
+        forgotPasswordLoading = true,
+        forgotPasswordError = null,
+        forgotPasswordMessage = null
+      )
+    }
+    viewModelScope.launch {
+      val res = repository.forgotPassword(cleanEmail)
+      _uiState.update {
+        it.copy(
+          forgotPasswordLoading = false,
+          forgotPasswordEmail = cleanEmail,
+          forgotPasswordStep = if (res.success) 2 else it.forgotPasswordStep,
+          forgotPasswordMessage = if (res.success) res.message else null,
+          forgotPasswordError = if (!res.success) res.message else null
+        )
+      }
+    }
+  }
+
+  fun verifyResetOtp(email: String, code: String) {
+    if (_uiState.value.forgotPasswordLoading) return
+    _uiState.update {
+      it.copy(forgotPasswordLoading = true, forgotPasswordError = null, forgotPasswordMessage = null)
+    }
+    viewModelScope.launch {
+      val res = repository.verifyResetOtp(email, code)
+      _uiState.update {
+        it.copy(
+          forgotPasswordLoading = false,
+          forgotPasswordCode = code.trim(),
+          forgotPasswordStep = if (res.success) 3 else 2,
+          forgotPasswordMessage = if (res.success) res.message else null,
+          forgotPasswordError = if (!res.success) res.message else null
+        )
+      }
+    }
+  }
+
+  fun completePasswordReset(email: String, code: String, newPassword: String) {
+    if (_uiState.value.forgotPasswordLoading) return
+    _uiState.update {
+      it.copy(forgotPasswordLoading = true, forgotPasswordError = null, forgotPasswordMessage = null)
+    }
+    viewModelScope.launch {
+      val res = repository.resetPassword(email, code, newPassword)
+      _uiState.update {
+        it.copy(
+          forgotPasswordLoading = false,
+          forgotPasswordStep = if (res.success) 4 else 3,
+          forgotPasswordMessage = if (res.success) res.message else null,
+          forgotPasswordError = if (!res.success) res.message else null,
+          authSuccessMessage = if (res.success) res.message else null
+        )
+      }
+    }
+  }
+
+  fun resetForgotPasswordFlow() {
+    _uiState.update {
+      it.copy(
+        forgotPasswordStep = 1,
+        forgotPasswordEmail = "",
+        forgotPasswordCode = "",
+        forgotPasswordLoading = false,
+        forgotPasswordError = null,
+        forgotPasswordMessage = null
+      )
+    }
+  }
+
+  fun updateProfile(fullName: String, phone: String, email: String?) {
+    if (_uiState.value.profileUpdating) return
+    _uiState.update { it.copy(profileUpdating = true, profileUpdateError = null, profileUpdateMessage = null) }
+    viewModelScope.launch {
+      when (val res = repository.updateCurrentUser(fullName, phone, email)) {
+        is DwelloApiResult.Success -> {
+          _uiState.update {
+            it.copy(
+              profileUpdating = false,
+              currentUser = res.data,
+              profileUpdateMessage = res.message ?: "Profile updated."
+            )
+          }
+        }
+        is DwelloApiResult.Error -> {
+          if (handleUnauthorizedIfNeeded(res)) return@launch
+          _uiState.update {
+            it.copy(profileUpdating = false, profileUpdateError = res.message)
+          }
+        }
+      }
+    }
+  }
+
+  fun clearProfileFeedback() {
+    _uiState.update { it.copy(profileUpdateError = null, profileUpdateMessage = null) }
   }
 
   fun logout() {
@@ -187,6 +453,7 @@ class DwelloViewModel(
         currentUser = null,
         authLoading = false
       )
+      loadApprovedProperties(silent = false)
     }
   }
 
@@ -201,10 +468,11 @@ class DwelloViewModel(
     when (user.role) {
       AuthAccountRole.TENANT -> loadTenantData()
       AuthAccountRole.LANDLORD -> loadLandlordData()
+      AuthAccountRole.ADMIN -> loadAdminOverviewAndQueues()
     }
   }
 
-  private fun currentRole(): AuthAccountRole? {
+  internal fun currentRole(): AuthAccountRole? {
     val state = _uiState.value
     return if (state.sessionStatus == SessionStatus.AUTHENTICATED) {
       state.currentUser?.role
@@ -214,11 +482,26 @@ class DwelloViewModel(
   }
 
   private fun mergeConfirmedImages(item: PropertyItem): PropertyItem {
+    val userId = _uiState.value.currentUser?.id.orEmpty()
     if (item.photoUris.isNotEmpty()) {
       confirmedServerImagesCache[item.id] = item.serverImages
+      if (userId.isNotBlank() && item.serverImages.isNotEmpty()) {
+        repository.saveConfirmedImagesForProperty(userId, item.id, item.serverImages)
+      }
       return item
     }
-    val cached = confirmedServerImagesCache[item.id].orEmpty()
+    val inMemory = confirmedServerImagesCache[item.id].orEmpty()
+    val cached = if (inMemory.isNotEmpty()) {
+      inMemory
+    } else if (userId.isNotBlank()) {
+      repository.getConfirmedImagesForProperty(userId, item.id).also { persisted ->
+        if (persisted.isNotEmpty()) {
+          confirmedServerImagesCache[item.id] = persisted
+        }
+      }
+    } else {
+      emptyList()
+    }
     return if (cached.isNotEmpty()) {
       val ordered = cached.sortedBy { it.displayOrder }
       item.copy(
@@ -230,23 +513,46 @@ class DwelloViewModel(
     }
   }
 
-  fun loadTenantData() {
-    if (!com.example.data.RoleNavigationRouter.canBrowseApprovedProperties(currentRole())) return
-    loadApprovedProperties()
-    loadFavourites()
-    loadTenantEnquiries()
+  fun refreshOnForeground() {
+    when (currentRole()) {
+      AuthAccountRole.TENANT -> loadTenantData(silent = true)
+      AuthAccountRole.LANDLORD -> loadLandlordData(silent = true)
+      AuthAccountRole.ADMIN -> loadAdminOverviewAndQueues(silent = true)
+      null -> loadApprovedProperties(silent = true)
+    }
   }
 
-  fun loadApprovedProperties() {
-    if (!com.example.data.RoleNavigationRouter.canBrowseApprovedProperties(currentRole())) return
-    _uiState.update { it.copy(approvedPropertiesState = AsyncResourceState.Loading) }
+  fun loadTenantData(silent: Boolean = false) {
+    val role = currentRole()
+    if (!RoleNavigationRouter.canBrowseApprovedProperties(role)) return
+    loadApprovedProperties(silent = silent)
+    if (role == AuthAccountRole.TENANT) {
+      loadFavourites()
+      loadTenantEnquiries()
+    }
+  }
+
+  fun loadApprovedProperties(silent: Boolean = false) {
+    if (!RoleNavigationRouter.canBrowseApprovedProperties(currentRole())) return
+    val alreadyLoaded = _uiState.value.approvedPropertiesState is AsyncResourceState.Success
+    if (!silent || !alreadyLoaded) {
+      _uiState.update { it.copy(approvedPropertiesState = AsyncResourceState.Loading) }
+    }
     viewModelScope.launch {
       when (val result = repository.getApprovedProperties()) {
         is DwelloApiResult.Success -> {
-          _uiState.update { it.copy(approvedPropertiesState = AsyncResourceState.Success(result.data)) }
+          _uiState.update { state ->
+            state.copy(
+              approvedPropertiesState = AsyncResourceState.Success(result.data),
+              imageRefreshVersion = state.imageRefreshVersion + 1L
+            )
+          }
         }
         is DwelloApiResult.Error -> {
           if (handleUnauthorizedIfNeeded(result)) return@launch
+          if (silent && _uiState.value.approvedPropertiesState is AsyncResourceState.Success) {
+            return@launch
+          }
           _uiState.update { it.copy(approvedPropertiesState = AsyncResourceState.Error(result.message)) }
         }
       }
@@ -254,23 +560,38 @@ class DwelloViewModel(
   }
 
   fun loadFavourites() {
-    if (!com.example.data.RoleNavigationRouter.canBrowseApprovedProperties(currentRole())) return
+    if (currentRole() != AuthAccountRole.TENANT) return
+    val alreadyLoaded = _uiState.value.favouritesListState is AsyncResourceState.Success
+    if (!alreadyLoaded) {
+      _uiState.update { it.copy(favouritesListState = AsyncResourceState.Loading) }
+    }
     viewModelScope.launch {
       when (val result = repository.getFavourites()) {
         is DwelloApiResult.Success -> {
           val ids = result.data.map { it.id }.toSet()
-          _uiState.update { it.copy(favouriteIds = ids, favouriteError = null) }
+          _uiState.update {
+            it.copy(
+              favouriteIds = ids,
+              favouritesListState = AsyncResourceState.Success(result.data),
+              favouriteError = null
+            )
+          }
         }
         is DwelloApiResult.Error -> {
           if (handleUnauthorizedIfNeeded(result)) return@launch
-          _uiState.update { it.copy(favouriteError = result.message) }
+          _uiState.update {
+            it.copy(
+              favouriteError = result.message,
+              favouritesListState = AsyncResourceState.Error(result.message)
+            )
+          }
         }
       }
     }
   }
 
   fun toggleFavourite(propertyId: String) {
-    if (!com.example.data.RoleNavigationRouter.canBrowseApprovedProperties(currentRole())) return
+    if (currentRole() != AuthAccountRole.TENANT) return
     if (_uiState.value.favouriteActionIds.contains(propertyId)) return
     val currentlyFav = _uiState.value.favouriteIds.contains(propertyId)
     _uiState.update {
@@ -288,16 +609,13 @@ class DwelloViewModel(
       when (result) {
         is DwelloApiResult.Success -> {
           _uiState.update { state ->
-            val nextFavs = if (currentlyFav) {
-              state.favouriteIds - propertyId
-            } else {
-              state.favouriteIds + propertyId
-            }
+            val nextFavs = if (currentlyFav) state.favouriteIds - propertyId else state.favouriteIds + propertyId
             state.copy(
               favouriteIds = nextFavs,
               favouriteActionIds = state.favouriteActionIds - propertyId
             )
           }
+          loadFavourites()
         }
         is DwelloApiResult.Error -> {
           if (handleUnauthorizedIfNeeded(result)) return@launch
@@ -313,15 +631,34 @@ class DwelloViewModel(
   }
 
   fun openPropertyDetails(propertySummary: PropertyItem) {
-    if (!com.example.data.RoleNavigationRouter.canAccessPropertyDetails(currentRole())) return
+    val role = currentRole()
+    if (!RoleNavigationRouter.canAccessPropertyDetails(role)) {
+      // Guest fallback: show listing summary directly without triggering a 403 server call
+      _uiState.update { it.copy(selectedPropertyDetailState = AsyncResourceState.Success(propertySummary)) }
+      return
+    }
     _uiState.update {
       it.copy(selectedPropertyDetailState = AsyncResourceState.Loading)
     }
     viewModelScope.launch {
       when (val result = repository.getPropertyDetails(propertySummary.id)) {
         is DwelloApiResult.Success -> {
-          _uiState.update {
-            it.copy(selectedPropertyDetailState = AsyncResourceState.Success(result.data))
+          val detail = result.data
+          _uiState.update { state ->
+            val syncedListState = when (val listState = state.approvedPropertiesState) {
+              is AsyncResourceState.Success -> {
+                val updatedList = listState.data.map { existing ->
+                  if (existing.id == detail.id) detail else existing
+                }
+                AsyncResourceState.Success(updatedList)
+              }
+              else -> listState
+            }
+            state.copy(
+              selectedPropertyDetailState = AsyncResourceState.Success(detail),
+              approvedPropertiesState = syncedListState,
+              imageRefreshVersion = state.imageRefreshVersion + 1L
+            )
           }
         }
         is DwelloApiResult.Error -> {
@@ -339,12 +676,12 @@ class DwelloViewModel(
   }
 
   fun openLandlordPropertyDetails(propertySummary: PropertyItem) {
-    if (!com.example.data.RoleNavigationRouter.canAccessLandlordManagement(currentRole())) return
+    if (!RoleNavigationRouter.canAccessLandlordManagement(currentRole())) return
     _uiState.update {
       it.copy(selectedLandlordPropertyDetailState = AsyncResourceState.Loading)
     }
     viewModelScope.launch {
-      when (val result = repository.getPropertyDetails(propertySummary.id)) {
+      when (val result = repository.getLandlordPropertyDetails(propertySummary.id)) {
         is DwelloApiResult.Success -> {
           val resolved = mergeConfirmedImages(result.data)
           _uiState.update {
@@ -353,7 +690,6 @@ class DwelloViewModel(
         }
         is DwelloApiResult.Error -> {
           if (handleUnauthorizedIfNeeded(result)) return@launch
-          // Pending/rejected listings may not always be returned by public detail endpoint; fall back cleanly
           _uiState.update {
             it.copy(
               selectedLandlordPropertyDetailState = AsyncResourceState.Success(
@@ -371,7 +707,7 @@ class DwelloViewModel(
   }
 
   fun loadTenantEnquiries() {
-    if (!com.example.data.RoleNavigationRouter.canSubmitPropertyEnquiry(currentRole())) return
+    if (!RoleNavigationRouter.canSubmitPropertyEnquiry(currentRole())) return
     _uiState.update { it.copy(tenantEnquiriesState = AsyncResourceState.Loading) }
     viewModelScope.launch {
       when (val result = repository.getTenantEnquiries()) {
@@ -391,35 +727,23 @@ class DwelloViewModel(
     message: String?,
     preferredInspectionDate: String?
   ) {
-    if (!com.example.data.RoleNavigationRouter.canSubmitPropertyEnquiry(currentRole())) return
+    if (!RoleNavigationRouter.canSubmitPropertyEnquiry(currentRole())) return
     if (_uiState.value.enquirySubmitting) return
     _uiState.update {
-      it.copy(
-        enquirySubmitting = true,
-        enquirySubmitError = null,
-        enquirySubmittedSuccess = false
-      )
+      it.copy(enquirySubmitting = true, enquirySubmitError = null, enquirySubmittedSuccess = false)
     }
     viewModelScope.launch {
       when (val result = repository.submitEnquiry(propertyId, message, preferredInspectionDate)) {
         is DwelloApiResult.Success -> {
           _uiState.update {
-            it.copy(
-              enquirySubmitting = false,
-              enquirySubmitError = null,
-              enquirySubmittedSuccess = true
-            )
+            it.copy(enquirySubmitting = false, enquirySubmitError = null, enquirySubmittedSuccess = true)
           }
           loadTenantEnquiries()
         }
         is DwelloApiResult.Error -> {
           if (handleUnauthorizedIfNeeded(result)) return@launch
           _uiState.update {
-            it.copy(
-              enquirySubmitting = false,
-              enquirySubmitError = result.message,
-              enquirySubmittedSuccess = false
-            )
+            it.copy(enquirySubmitting = false, enquirySubmitError = result.message, enquirySubmittedSuccess = false)
           }
         }
       }
@@ -428,24 +752,26 @@ class DwelloViewModel(
 
   fun resetEnquirySubmissionState() {
     _uiState.update {
-      it.copy(
-        enquirySubmitting = false,
-        enquirySubmitError = null,
-        enquirySubmittedSuccess = false
-      )
+      it.copy(enquirySubmitting = false, enquirySubmitError = null, enquirySubmittedSuccess = false)
     }
   }
 
-  fun loadLandlordData() {
-    if (!com.example.data.RoleNavigationRouter.canAccessLandlordManagement(currentRole())) return
-    _uiState.update {
-      it.copy(
-        landlordPropertiesState = AsyncResourceState.Loading,
-        landlordEnquiriesState = AsyncResourceState.Loading
-      )
+  fun loadLandlordData(silent: Boolean = false) {
+    if (!RoleNavigationRouter.canAccessLandlordManagement(currentRole())) return
+    val currentState = _uiState.value
+    val shouldShowPropsLoading = !silent || currentState.landlordPropertiesState !is AsyncResourceState.Success
+    val shouldShowEnquiriesLoading = !silent || currentState.landlordEnquiriesState !is AsyncResourceState.Success
+    if (shouldShowPropsLoading || shouldShowEnquiriesLoading) {
+      _uiState.update { state ->
+        state.copy(
+          landlordPropertiesState = if (shouldShowPropsLoading) AsyncResourceState.Loading else state.landlordPropertiesState,
+          landlordEnquiriesState = if (shouldShowEnquiriesLoading) AsyncResourceState.Loading else state.landlordEnquiriesState
+        )
+      }
     }
+    val ownerUserId = currentState.currentUser?.id
     viewModelScope.launch {
-      val propsDeferred = async { repository.getLandlordProperties() }
+      val propsDeferred = async { repository.getLandlordProperties(ownerUserId = ownerUserId) }
       val enquiriesDeferred = async { repository.getLandlordEnquiries() }
 
       val propsResult = propsDeferred.await()
@@ -458,16 +784,35 @@ class DwelloViewModel(
       }
 
       _uiState.update { state ->
+        val nextPropsState = when (propsResult) {
+          is DwelloApiResult.Success -> AsyncResourceState.Success(
+            propsResult.data.map { mergeConfirmedImages(it) }
+          )
+          is DwelloApiResult.Error -> {
+            if (silent && state.landlordPropertiesState is AsyncResourceState.Success) {
+              state.landlordPropertiesState
+            } else {
+              AsyncResourceState.Error(propsResult.message)
+            }
+          }
+        }
+        val nextEnquiriesState = when (enquiriesResult) {
+          is DwelloApiResult.Success -> AsyncResourceState.Success(enquiriesResult.data)
+          is DwelloApiResult.Error -> {
+            if (silent && state.landlordEnquiriesState is AsyncResourceState.Success) {
+              state.landlordEnquiriesState
+            } else {
+              AsyncResourceState.Error(enquiriesResult.message)
+            }
+          }
+        }
         state.copy(
-          landlordPropertiesState = when (propsResult) {
-            is DwelloApiResult.Success -> AsyncResourceState.Success(
-              propsResult.data.map { mergeConfirmedImages(it) }
-            )
-            is DwelloApiResult.Error -> AsyncResourceState.Error(propsResult.message)
-          },
-          landlordEnquiriesState = when (enquiriesResult) {
-            is DwelloApiResult.Success -> AsyncResourceState.Success(enquiriesResult.data)
-            is DwelloApiResult.Error -> AsyncResourceState.Error(enquiriesResult.message)
+          landlordPropertiesState = nextPropsState,
+          landlordEnquiriesState = nextEnquiriesState,
+          imageRefreshVersion = if (propsResult is DwelloApiResult.Success) {
+            state.imageRefreshVersion + 1L
+          } else {
+            state.imageRefreshVersion
           }
         )
       }
@@ -475,7 +820,7 @@ class DwelloViewModel(
   }
 
   fun loadLandlordEnquiries() {
-    if (!com.example.data.RoleNavigationRouter.canAccessLandlordManagement(currentRole())) return
+    if (!RoleNavigationRouter.canAccessLandlordManagement(currentRole())) return
     _uiState.update { it.copy(landlordEnquiriesState = AsyncResourceState.Loading) }
     viewModelScope.launch {
       when (val result = repository.getLandlordEnquiries()) {
@@ -503,7 +848,7 @@ class DwelloViewModel(
     landmark: String?,
     selectedPhotos: List<SelectedPhotoItem> = emptyList()
   ) {
-    if (!com.example.data.RoleNavigationRouter.canAccessLandlordManagement(currentRole())) return
+    if (!RoleNavigationRouter.canAccessLandlordManagement(currentRole())) return
     if (_uiState.value.postPropertyLoading) return
 
     val existingPropertyId = _uiState.value.pendingUploadPropertyId
@@ -532,7 +877,7 @@ class DwelloViewModel(
           photos = retryPhotos,
           startDisplayOrder = existingNextOrder,
           alreadyUploaded = existingConfirmed,
-          successMessage = "Property and photos submitted for Dwello Homes review.",
+          successMessage = "Property and photos submitted for HOMEPADI review.",
           onUploadProgress = { idx, total ->
             _uiState.update {
               it.copy(postPropertyUploadProgress = "Uploading photo $idx of $total...")
@@ -560,13 +905,18 @@ class DwelloViewModel(
         )
       }
 
+      val activeUserId = _uiState.value.currentUser?.id.orEmpty()
       when (result) {
         is PropertySubmissionResult.Success -> {
           if (result.uploadedImages.isNotEmpty()) {
-            confirmedServerImagesCache[result.propertyId] = result.uploadedImages
+            val ordered = result.uploadedImages.sortedBy { it.displayOrder }
+            confirmedServerImagesCache[result.propertyId] = ordered
+            if (activeUserId.isNotBlank()) {
+              repository.saveConfirmedImagesForProperty(activeUserId, result.propertyId, ordered)
+            }
           }
-          _uiState.update {
-            it.copy(
+          _uiState.update { state ->
+            state.copy(
               postPropertyLoading = false,
               postPropertyUploadProgress = null,
               postPropertyError = null,
@@ -574,7 +924,8 @@ class DwelloViewModel(
               pendingUploadPropertyId = null,
               pendingUploadPhotos = emptyList(),
               pendingUploadNextDisplayOrder = 0,
-              pendingUploadConfirmedImages = emptyList()
+              pendingUploadConfirmedImages = emptyList(),
+              imageRefreshVersion = state.imageRefreshVersion + 1L
             )
           }
           loadLandlordData()
@@ -587,10 +938,14 @@ class DwelloViewModel(
             return@launch
           }
           if (result.uploadedImages.isNotEmpty()) {
-            confirmedServerImagesCache[result.propertyId] = result.uploadedImages
+            val ordered = result.uploadedImages.sortedBy { it.displayOrder }
+            confirmedServerImagesCache[result.propertyId] = ordered
+            if (activeUserId.isNotBlank()) {
+              repository.saveConfirmedImagesForProperty(activeUserId, result.propertyId, ordered)
+            }
           }
-          _uiState.update {
-            it.copy(
+          _uiState.update { state ->
+            state.copy(
               postPropertyLoading = false,
               postPropertyUploadProgress = null,
               postPropertyError = "Property saved (ID: ${result.propertyId}), but photo upload failed: ${result.message}",
@@ -598,7 +953,8 @@ class DwelloViewModel(
               pendingUploadPropertyId = result.propertyId,
               pendingUploadPhotos = result.remainingPhotos,
               pendingUploadNextDisplayOrder = result.nextDisplayOrder,
-              pendingUploadConfirmedImages = result.uploadedImages
+              pendingUploadConfirmedImages = result.uploadedImages,
+              imageRefreshVersion = state.imageRefreshVersion + 1L
             )
           }
           loadLandlordData()
@@ -648,9 +1004,13 @@ class DwelloViewModel(
     landmark: String?,
     existingImages: List<PropertyPhotoRecord> = emptyList(),
     imageIdsToDelete: List<String> = emptyList(),
-    newPhotosToUpload: List<SelectedPhotoItem> = emptyList()
+    newPhotosToUpload: List<SelectedPhotoItem> = emptyList(),
+    propertyTypeDisplay: String? = null,
+    bedrooms: Int? = null,
+    bathrooms: Int? = null,
+    rentalPeriod: RentalPeriod? = null
   ) {
-    if (!com.example.data.RoleNavigationRouter.canAccessLandlordManagement(currentRole())) return
+    if (!RoleNavigationRouter.canAccessLandlordManagement(currentRole())) return
     if (_uiState.value.landlordActionLoading) return
     _uiState.update {
       it.copy(landlordActionLoading = true, landlordActionError = null, landlordActionMessage = null)
@@ -663,32 +1023,29 @@ class DwelloViewModel(
         neighbourhood = neighbourhood,
         description = description,
         fullAddress = fullAddress,
-        landmark = landmark
+        landmark = landmark,
+        propertyTypeDisplay = propertyTypeDisplay,
+        bedrooms = bedrooms,
+        bathrooms = bathrooms,
+        rentalPeriod = rentalPeriod
       )
 
       when (updateResult) {
         is DwelloApiResult.Error -> {
           if (handleUnauthorizedIfNeeded(updateResult)) return@launch
           _uiState.update {
-            it.copy(
-              landlordActionLoading = false,
-              landlordActionError = updateResult.message
-            )
+            it.copy(landlordActionLoading = false, landlordActionError = updateResult.message)
           }
           return@launch
         }
         is DwelloApiResult.Success -> Unit
       }
 
-      val deleteIdSet = imageIdsToDelete.toSet()
-      val remainingImages = existingImages
-        .filter { record -> record.id == null || !deleteIdSet.contains(record.id) }
-        .toMutableList()
-
+      val successfullyDeletedIds = mutableSetOf<String>()
       var photoOperationError: String? = null
       for (imageId in imageIdsToDelete) {
         when (val delRes = repository.deletePropertyImage(propertyId, imageId)) {
-          is DwelloApiResult.Success -> Unit
+          is DwelloApiResult.Success -> successfullyDeletedIds.add(imageId)
           is DwelloApiResult.Error -> {
             if (handleUnauthorizedIfNeeded(delRes)) return@launch
             photoOperationError = "Listing details saved, but failed to remove an existing photo: ${delRes.message}"
@@ -697,40 +1054,68 @@ class DwelloViewModel(
         }
       }
 
+      val remainingImages = existingImages
+        .filter { record -> record.id == null || !successfullyDeletedIds.contains(record.id) }
+        .toMutableList()
+
       if (photoOperationError == null && newPhotosToUpload.isNotEmpty()) {
         val nextOrder = (remainingImages.maxOfOrNull { it.displayOrder } ?: -1) + 1
         when (
-          val uploadRes = repository.uploadPropertyImages(
+          val uploadRes = repository.uploadRemainingPropertyImages(
             propertyId = propertyId,
             photos = newPhotosToUpload,
-            startDisplayOrder = nextOrder
+            startDisplayOrder = nextOrder,
+            alreadyUploaded = emptyList()
           )
         ) {
-          is DwelloApiResult.Success -> {
-            remainingImages.addAll(uploadRes.data)
+          is PropertySubmissionResult.Success -> remainingImages.addAll(uploadRes.uploadedImages)
+          is PropertySubmissionResult.MetadataSavedUploadFailed -> {
+            if (uploadRes.isUnauthorized) {
+              handleUnauthorizedIfNeeded(DwelloApiResult.Error(uploadRes.message, 401, true))
+              return@launch
+            }
+            remainingImages.addAll(uploadRes.uploadedImages)
+            photoOperationError = "Listing details saved, but photo upload failed: ${uploadRes.message}"
           }
-          is DwelloApiResult.Error -> {
-            if (handleUnauthorizedIfNeeded(uploadRes)) return@launch
+          is PropertySubmissionResult.Failure -> {
+            if (uploadRes.isUnauthorized) {
+              handleUnauthorizedIfNeeded(DwelloApiResult.Error(uploadRes.message, 401, true))
+              return@launch
+            }
             photoOperationError = "Listing details saved, but photo upload failed: ${uploadRes.message}"
           }
         }
       }
 
+      val activeUserId = _uiState.value.currentUser?.id.orEmpty()
       if (remainingImages.isNotEmpty()) {
-        confirmedServerImagesCache[propertyId] = remainingImages.sortedBy { it.displayOrder }
-      } else if (imageIdsToDelete.isNotEmpty() && photoOperationError == null) {
+        val ordered = remainingImages.sortedBy { it.displayOrder }
+        confirmedServerImagesCache[propertyId] = ordered
+        if (activeUserId.isNotBlank()) {
+          repository.saveConfirmedImagesForProperty(activeUserId, propertyId, ordered)
+        }
+      } else if (successfullyDeletedIds.isNotEmpty() && photoOperationError == null) {
         confirmedServerImagesCache.remove(propertyId)
+        if (activeUserId.isNotBlank()) {
+          repository.removeConfirmedImagesForProperty(activeUserId, propertyId)
+        }
       }
 
-      _uiState.update {
-        it.copy(
+      _uiState.update { state ->
+        state.copy(
           landlordActionLoading = false,
           landlordActionMessage = if (photoOperationError == null) {
-            updateResult.message ?: "Listing updated and sent for Dwello Homes approval."
+            updateResult.message ?: "Listing updated and sent for HOMEPADI approval."
           } else {
             null
           },
-          landlordActionError = photoOperationError
+          landlordActionError = photoOperationError,
+          landlordEditSuccessCount = if (photoOperationError == null) {
+            state.landlordEditSuccessCount + 1
+          } else {
+            state.landlordEditSuccessCount
+          },
+          imageRefreshVersion = state.imageRefreshVersion + 1L
         )
       }
       loadLandlordData()
@@ -738,7 +1123,7 @@ class DwelloViewModel(
   }
 
   fun togglePropertyAvailability(property: PropertyItem) {
-    if (!com.example.data.RoleNavigationRouter.canAccessLandlordManagement(currentRole())) return
+    if (!RoleNavigationRouter.canAccessLandlordManagement(currentRole())) return
     if (property.approvalStatus != com.example.data.PropertyApprovalStatus.APPROVED &&
       property.approvalStatus != com.example.data.PropertyApprovalStatus.UNAVAILABLE
     ) {
@@ -757,29 +1142,44 @@ class DwelloViewModel(
           } else {
             "Property marked as Unavailable and hidden from tenant searches."
           }
-          _uiState.update {
-            it.copy(
-              landlordActionLoading = false,
-              landlordActionMessage = msg
-            )
-          }
+          _uiState.update { it.copy(landlordActionLoading = false, landlordActionMessage = msg) }
           loadLandlordData()
         }
         is DwelloApiResult.Error -> {
           if (handleUnauthorizedIfNeeded(result)) return@launch
+          _uiState.update { it.copy(landlordActionLoading = false, landlordActionError = result.message) }
+        }
+      }
+    }
+  }
+
+  fun deleteLandlordProperty(propertyId: String) {
+    if (!RoleNavigationRouter.canAccessLandlordManagement(currentRole())) return
+    if (_uiState.value.landlordActionLoading) return
+    _uiState.update {
+      it.copy(landlordActionLoading = true, landlordActionError = null, landlordActionMessage = null)
+    }
+    viewModelScope.launch {
+      when (val res = repository.deleteProperty(propertyId)) {
+        is DwelloApiResult.Success -> {
+          val uid = _uiState.value.currentUser?.id.orEmpty()
+          confirmedServerImagesCache.remove(propertyId)
+          if (uid.isNotBlank()) repository.removeConfirmedImagesForProperty(uid, propertyId)
           _uiState.update {
-            it.copy(
-              landlordActionLoading = false,
-              landlordActionError = result.message
-            )
+            it.copy(landlordActionLoading = false, landlordActionMessage = res.data)
           }
+          loadLandlordData()
+        }
+        is DwelloApiResult.Error -> {
+          if (handleUnauthorizedIfNeeded(res)) return@launch
+          _uiState.update { it.copy(landlordActionLoading = false, landlordActionError = res.message) }
         }
       }
     }
   }
 
   fun updateEnquiryStatus(enquiryId: String, newStatus: EnquiryStatus) {
-    if (!com.example.data.RoleNavigationRouter.canAccessLandlordManagement(currentRole())) return
+    if (!RoleNavigationRouter.canAccessLandlordManagement(currentRole())) return
     if (_uiState.value.landlordActionLoading) return
     _uiState.update {
       it.copy(landlordActionLoading = true, landlordActionError = null, landlordActionMessage = null)
@@ -788,21 +1188,13 @@ class DwelloViewModel(
       when (val result = repository.updateEnquiryStatus(enquiryId, newStatus)) {
         is DwelloApiResult.Success -> {
           _uiState.update {
-            it.copy(
-              landlordActionLoading = false,
-              landlordActionMessage = "Enquiry marked as ${result.data.apiValue}."
-            )
+            it.copy(landlordActionLoading = false, landlordActionMessage = "Enquiry marked as ${result.data.apiValue}.")
           }
           loadLandlordEnquiries()
         }
         is DwelloApiResult.Error -> {
           if (handleUnauthorizedIfNeeded(result)) return@launch
-          _uiState.update {
-            it.copy(
-              landlordActionLoading = false,
-              landlordActionError = result.message
-            )
-          }
+          _uiState.update { it.copy(landlordActionLoading = false, landlordActionError = result.message) }
         }
       }
     }
@@ -810,11 +1202,11 @@ class DwelloViewModel(
 
   fun clearLandlordFeedback() {
     _uiState.update {
-      it.copy(landlordActionMessage = null, landlordActionError = null)
+      it.copy(landlordActionMessage = null, landlordActionError = null, bankAccountMessage = null, bankAccountError = null)
     }
   }
 
-  private fun handleUnauthorizedIfNeeded(error: DwelloApiResult.Error): Boolean {
+  internal fun handleUnauthorizedIfNeeded(error: DwelloApiResult.Error): Boolean {
     if (error.isUnauthorized) {
       repository.clearLocalSession()
       confirmedServerImagesCache.clear()
@@ -823,6 +1215,7 @@ class DwelloViewModel(
         currentUser = null,
         authError = error.message
       )
+      loadApprovedProperties(silent = true)
       return true
     }
     return false

@@ -83,10 +83,11 @@ fun RegistrationScreen(
   onLanguageToggle: () -> Unit,
   onChangeRoleClick: () -> Unit,
   onNavigateToLogin: () -> Unit,
+  onOpenLegal: (String) -> Unit = {},
   onRegisterSubmit: (
     fullName: String,
     normalizedPhone: String,
-    email: String?,
+    email: String,
     passwordChars: CharArray,
     role: AuthAccountRole
   ) -> Unit,
@@ -149,7 +150,6 @@ fun RegistrationScreen(
 
       Spacer(modifier = Modifier.height(16.dp))
 
-      // Selected Account Type Display Card
       Surface(
         modifier = Modifier
           .fillMaxWidth()
@@ -209,7 +209,7 @@ fun RegistrationScreen(
 
       Spacer(modifier = Modifier.height(16.dp))
 
-      // 1. Full Name (Required)
+      // 1. Full Name
       Text(
         text = DwelloStrings.fullNameLabel(currentLanguage),
         style = MaterialTheme.typography.labelLarge.copy(
@@ -261,7 +261,7 @@ fun RegistrationScreen(
 
       Spacer(modifier = Modifier.height(14.dp))
 
-      // 2. Nigerian Phone Number (Required)
+      // 2. Nigerian Phone Number
       NigerianPhoneInputField(
         phoneInput = phoneInput,
         onPhoneChange = {
@@ -276,9 +276,13 @@ fun RegistrationScreen(
 
       Spacer(modifier = Modifier.height(14.dp))
 
-      // 3. Email Address (Optional)
+      // 3. Email Address (Required for OTP)
       Text(
-        text = DwelloStrings.emailOptionalLabel(currentLanguage),
+        text = if (currentLanguage == AppLanguage.ENGLISH) {
+          "Email Address (Required for Verification Code)"
+        } else {
+          "Email Address (Needed for Verification Code)"
+        },
         style = MaterialTheme.typography.labelLarge.copy(
           fontWeight = FontWeight.Bold,
           color = DeepNavyText
@@ -329,13 +333,22 @@ fun RegistrationScreen(
 
       Spacer(modifier = Modifier.height(14.dp))
 
-      // 4. Password (Required, min 8 characters)
+      // 4. Password
       Text(
         text = DwelloStrings.passwordLabel(currentLanguage),
         style = MaterialTheme.typography.labelLarge.copy(
           fontWeight = FontWeight.Bold,
           color = DeepNavyText
         )
+      )
+      Spacer(modifier = Modifier.height(4.dp))
+      Text(
+        text = if (currentLanguage == AppLanguage.ENGLISH) {
+          "At least 8 characters with 1 letter and 1 number."
+        } else {
+          "Make e reach 8 characters with at least 1 letter and 1 number."
+        },
+        style = MaterialTheme.typography.bodySmall.copy(color = NavyTextSecondary)
       )
       Spacer(modifier = Modifier.height(6.dp))
       OutlinedTextField(
@@ -397,7 +410,7 @@ fun RegistrationScreen(
 
       Spacer(modifier = Modifier.height(14.dp))
 
-      // 5. Confirm Password (Required)
+      // 5. Confirm Password
       Text(
         text = DwelloStrings.confirmPasswordLabel(currentLanguage),
         style = MaterialTheme.typography.labelLarge.copy(
@@ -465,7 +478,7 @@ fun RegistrationScreen(
 
       Spacer(modifier = Modifier.height(14.dp))
 
-      // 6. Terms & Conditions + Privacy Policy Checkbox
+      // 6. Terms & Privacy Checkbox
       Row(
         modifier = Modifier
           .fillMaxWidth()
@@ -496,17 +509,32 @@ fun RegistrationScreen(
         )
       }
 
-      TextButton(
-        onClick = { showTermsDialog = true },
-        modifier = Modifier
-          .heightIn(min = 48.dp)
-          .testTag("register_view_terms_button")
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
       ) {
-        Text(
-          text = "Read Terms & Privacy Summary",
-          color = SkyBluePrimary,
-          fontWeight = FontWeight.SemiBold
-        )
+        TextButton(
+          onClick = { onOpenLegal("terms") },
+          modifier = Modifier
+            .heightIn(min = 48.dp)
+            .testTag("register_view_terms_button")
+        ) {
+          Text("Terms of Service", color = SkyBluePrimary, fontWeight = FontWeight.SemiBold)
+        }
+        TextButton(
+          onClick = { onOpenLegal("privacy") },
+          modifier = Modifier
+            .heightIn(min = 48.dp)
+            .testTag("register_view_privacy_button")
+        ) {
+          Text("Privacy Policy", color = SkyBluePrimary, fontWeight = FontWeight.SemiBold)
+        }
+        TextButton(
+          onClick = { showTermsDialog = true },
+          modifier = Modifier.heightIn(min = 48.dp)
+        ) {
+          Text("Summary", color = NavyTextSecondary, fontWeight = FontWeight.SemiBold)
+        }
       }
 
       validationResult?.termsError?.let { err ->
@@ -551,7 +579,6 @@ fun RegistrationScreen(
 
       Spacer(modifier = Modifier.height(18.dp))
 
-      // Create Account Button
       Button(
         onClick = {
           val result = AuthFormValidator.validateRegistration(
@@ -562,7 +589,8 @@ fun RegistrationScreen(
             confirmPassword = confirmPassword,
             acceptedTerms = acceptedTerms,
             selectedRole = selectedRole,
-            language = currentLanguage
+            language = currentLanguage,
+            requireEmail = true
           )
           validationResult = result
           if (result.isValid && result.normalizedPhone != null) {
@@ -570,7 +598,7 @@ fun RegistrationScreen(
             onRegisterSubmit(
               fullName.trim(),
               result.normalizedPhone,
-              emailInput.trim().ifEmpty { null },
+              emailInput.trim().lowercase(),
               passwordChars,
               selectedRole
             )
@@ -610,7 +638,6 @@ fun RegistrationScreen(
 
       Spacer(modifier = Modifier.height(12.dp))
 
-      // Already have an account? Login
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.Center
@@ -636,13 +663,12 @@ fun RegistrationScreen(
     }
   }
 
-  // Terms & Privacy Summary Dialog
   if (showTermsDialog) {
     AlertDialog(
       onDismissRequest = { showTermsDialog = false },
       title = {
         Text(
-          text = "Terms & Privacy Summary",
+          text = "HOMEPADI Terms & Privacy Summary",
           fontWeight = FontWeight.Bold,
           color = DeepNavyText
         )
@@ -650,9 +676,9 @@ fun RegistrationScreen(
       text = {
         Text(
           text = if (currentLanguage == AppLanguage.ENGLISH)
-            "• Dwello Homes connects Tenants and Landlords in Benin City without public middlemen or agents.\n• Private landlord phone numbers are never publicly exposed to other users.\n• All submitted properties start as Pending Approval and are moderated before going live.\n• Your session token is stored encrypted on your device using Android Keystore."
+            "• HOMEPADI connects Tenants and Landlords in Benin City, Edo State directly.\n• Private landlord phone numbers are never publicly exposed to other users.\n• All submitted properties start as Pending Approval and are verified before going live.\n• Email verification is required to protect accounts and support password recovery."
           else
-            "• Dwello Homes dey connect Tenants and Landlords for Benin City without agent.\n• Private landlord phone number no dey show outside for public.\n• Any new house go start as Pending Approval before e go live.\n• Your login session token dey protected with Android Keystore encryption.",
+            "• HOMEPADI dey connect Tenants and Landlords for Benin City without agent.\n• Private landlord phone number no dey show outside for public.\n• Any new house go start as Pending Approval before e go live.\n• Email verification dey protect your account.",
           style = MaterialTheme.typography.bodyMedium.copy(color = DeepNavyText, lineHeight = 20.sp)
         )
       },
@@ -664,11 +690,7 @@ fun RegistrationScreen(
           },
           colors = ButtonDefaults.buttonColors(containerColor = SkyBluePrimary)
         ) {
-          Text(
-            text = "Accept & Close",
-            color = Color.White,
-            fontWeight = FontWeight.Bold
-          )
+          Text("Accept & Close", color = Color.White, fontWeight = FontWeight.Bold)
         }
       },
       dismissButton = {
